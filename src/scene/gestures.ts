@@ -89,3 +89,9 @@ export function calibrate(samples: Face[]): Calib {
   const med = (k: (f: Face) => number) => samples.map(k).sort((a, b) => a - b)[samples.length >> 1]
   return { openL: med(f => f.blinkL), openR: med(f => f.blinkR), pitch: med(f => f.pitch), jaw: med(f => f.jaw) }
 }
+/** Motivo por el que una calibración no sirve, o `null`. */
+export function validateCalib(c: Calib, n: number): string | null {
+  if (n < 10) return 'No vi tu rostro durante la calibración. Mira a la cámara y repite.'
+  if (c.openL > .55 || c.openR > .55) return 'Un ojo aparece casi cerrado. Mejora la luz frontal y repite la calibración.'
+  return null
+}

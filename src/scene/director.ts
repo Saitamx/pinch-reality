@@ -41,6 +41,8 @@ export class Director {
   quad: Quad | null = null; manual: Quad | null = null; seed: Pt | null = null
   mode: 'copy' | 'extract' = 'copy'; gestures = true
   cues: Cue[] = []
+  /** En Cinematic los marcadores mandan sobre los gestos detectados. */
+  gate = { confirm: true, from: -Infinity, to: Infinity }
   private pl = new PinchDetector(); private pr = new PinchDetector(); private fl = new FistDetector(); private fr = new FistDetector()
   private grip: Grip | null = null; private gripKey = ''; private from: XF | null = null
   private handsGone = NaN
@@ -68,7 +70,7 @@ export class Director {
       if (ready && this.state === 'Buscar') this.go('marco')
       if (!ready && this.state === 'Armado') this.go('marco-perdido')
     }
-    if (this.confirm.update(t, o.face) && this.state === 'Armado') this.capture(t)
+    if (this.confirm.update(t, o.face) && this.gate.confirm && this.state === 'Armado') this.capture(t)
     if (this.state === 'Fijo') {
       // Para enmarcar otro objeto hay que retirar las manos. Así el cierre queda limpio.
       if (left || right) this.handsGone = NaN
@@ -78,6 +80,7 @@ export class Director {
       return
     }
     if (!L || !L.assets) return
+    if (t < this.gate.from || t > this.gate.to) return
     const a = this.pl.update(t, left), b = this.pr.update(t, right)
     if (this.state === 'Movimiento' || this.state === 'Copia') this.move(t, L, a, b, left && pinchPoint(left), right && pinchPoint(right))
     const busy = this.state === 'Movimiento'
@@ -160,12 +163,19 @@ export class Director {
     return l
   }
   /** Llega el recorte. Se ignora si la capa ya no existe. */
-  resolveCapture(id: string, a: ObjectAssets) {
+  resolveCapture(id: string, a: ObjectAssets, t?: number) {
     const l = this.take.layers.find(x => x.capture.id === id)
     if (!l || l.tRemoved !== null) return false
+    // Si el recorte tarda, la red espera y conserva su coreografía completa.
+    if (!l.assets && t !== undefined) l.tOpen = Math.max(l.tOpen, t + .4)
     l.assets = a; l.capture.anchorUV = a.base
     if (l.id === this.take.activeId && (this.state === 'Recorte' || this.state === 'Corregir')) this.state = a.doubt ? 'Corregir' : 'Copia'
     return true
+  }
+  /** Reemplaza el recorte por otro ya preparado, antes de tener alfa. */
+  reframe(l: LayerTake, crop: [number, number, number, number]) {
+    const k = cover(this.view).s, c = project(this.view, { x: crop[0] + crop[2] / 2, y: crop[1] + crop[3] / 2 })
+    l.capture.cropPx = crop; l.size = [crop[2] * k, crop[3] * k]; l.home = { x: c.x, y: c.y, s: 1, a: 0 }; l.keys = [{ t: l.tLock, xf: l.home }]
   }
   accept() { if (this.state === 'Corregir') this.go('alfa') }
   style(t: number, s: StyleId): Request | null {
@@ -200,6 +210,8 @@ export class Director {
     g.status = 'cancelled'; this.active!.style = this.active!.skins.at(-1)?.styled.style ?? null; this.log(t, 'cancelar-estilo', this.active); return g.requestId
   }
   fixHere(t: number) { const l = this.active; if (l?.assets && this.state !== 'Fijo') { this.save(l); this.settle(t, l, this.nearHome(l, t)) } }
+  /** Fija en un instante marcado, siempre sobre el origen. */
+  settleHome(t: number) { const l = this.active; if (l?.assets && !(l.fix && l.fix.t === t)) { l.keys = l.keys.filter(k => k.t <= t); this.settle(t, l, true) } }
   another(t: number) { this.state = 'Buscar'; this.gone = false; this.quad = this.manual = null; this.frame.since = NaN; this.confirm.reset(); this.take.rearm.push(t); this.log(t, 'otro', null) }
   select(t: number, id: string) {
     const l = this.take.layers.find(x => x.id === id && x.tRemoved === null)

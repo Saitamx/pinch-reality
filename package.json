@@ -37,7 +37,7 @@
     "setup": "node scripts/setup-assets.mjs",
     "predev": "npm run setup",
     "dev": "vite",
-    "dev:server": "tsx watch server/src/main.ts",
+    "dev:server": "tsx watch --tsconfig server/tsconfig.json server/src/main.ts",
     "dev:all": "concurrently -k -n web,api \"npm run dev\" \"npm run dev:server\"",
     "prebuild": "npm run setup",
     "build": "tsc --noEmit && vite build && npm run build:server",

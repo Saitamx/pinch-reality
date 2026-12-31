@@ -1,0 +1,347 @@
+import { H, STYLES, W, type Face, type Quad, type Source, type StyleId, type XF } from '../types.ts'
+import { pointerToComp, orientedSize, project, unproject, type Rot, type View } from '../geometry/project.ts'
+import { bounds, clamp, dist, type Box } from '../geometry/quad.ts'
+import { grip, manipulate, type Grip } from '../geometry/transform.ts'
+import { Director, uid, type Request } from '../scene/director.ts'
+import { calibrate, validateCalib, type ConfirmMode } from '../scene/gestures.ts'
+import { Track, xfAt, type Bmp, type LayerTake, type Styled } from '../scene/take.ts'
+import { Renderer, type Paint } from '../render/renderer.ts'
+import { ctx, make } from '../render/canvas.ts'
+import { DUR, DemoSource, SCENES, type DemoKind } from '../source/demo.ts'
+import { LiveSource } from '../source/live.ts'
+import { Pump, Task } from '../vision/vision.ts'
+import { MaskEdit, build, crop, seeds, segment, type Raw } from '../vision/cutout.ts'
+import { fitStyled, hasRealAlpha, roomTint } from '../vision/derive.ts'
+import { Recorder, type Clip } from '../recording/recorder.ts'
+import { Foley } from '../audio/foley.ts'
+import { buildDemo, demoView, styledFrom } from './demoTake.ts'
+import { emptyScene, fromBlob, loadScene, match, saveScene, toBlob, type Adj, type Prop, type Scene, type Variant } from './library.ts'
+import { EditClient } from './editClient.ts'
+import { Cinematic } from '../recording/cinematic.ts'
+
+export type StyleFrom = 'library' | 'api'
+export type Note = { text: string; kind: 'info' | 'error'; at: number }
+type Drag = { kind: 'rect'; a: { x: number; y: number } } | { kind: 'layer'; g: Grip } | null
+/** Coordina fuente, visión, toma, render y grabación. La interfaz solo llama métodos de aquí. */
+export class App {
+  mode: Source = 'demo'; kind: DemoKind = 'planta'
+  readonly canvas = document.createElement('canvas'); readonly renderer: Renderer
+  demo = new DemoSource('planta'); director: Director; demoT = 0; playing = false; loop = true
+  live = new LiveSource(); pump: Pump | null = null; seg: Task | null = null; visionError = ''; visionState = 'apagada'
+  scene: Scene = emptyScene(); cleanFrame: Bmp | null = null; private bmpCache = new WeakMap<Blob, Promise<Bmp>>()
+  rec = new Recorder(); countdown = 0; foley = new Foley(); recordAudio = false; mic: MediaStream | null = null
+  cine = new Cinematic(); edits = new EditClient()
+  hud = true; guides = false; styleFrom: StyleFrom = 'library'; reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  mask: MaskEdit | null = null; private raws = new Map<string, Raw>(); private pre: { frame: Bmp; raw: Raw; crop: Box; t: number } | null = null; private preBusy = false
+  notes: Note[] = []; onChange: () => void = () => {}; calibrating: { until: number; faces: Face[] } | null = null; calibrated = false
+  fps = 0; p95 = 0; latency = 0; private times: number[] = []; private lastRaf = 0; private lat: { t: number } | null = null
+  private drag: Drag = null; private lastWarn = ''; private runT0 = performance.now(); mirrorWithTool = false
+  constructor() {
+    this.canvas.width = W; this.canvas.height = H; this.canvas.tabIndex = 0; this.canvas.setAttribute('aria-label', 'Visor vertical de la toma')
+    this.renderer = new Renderer(this.canvas); this.director = buildDemo(this.demo)
+    this.live.onFrame = t => this.frame(t); this.live.onEnd = w => { this.warn(w); this.closeVision(); this.onChange() }
+    this.canvas.addEventListener('pointerdown', e => this.down(e)); this.canvas.addEventListener('pointermove', e => this.moveTo(e)); addEventListener('pointerup', e => this.up(e as PointerEvent))
+    this.canvas.addEventListener('wheel', (e: WheelEvent) => this.wheel(e), { passive: false })
+    loadScene().then(s => { if (s) this.useScene(s) }).catch(() => {})
+    addEventListener('beforeunload', e => { if (this.rec.active || this.rec.clips.some(c => !c.saved)) e.preventDefault() })
+    requestAnimationFrame(n => this.tick(n))
+  }
+  warn(text: string, kind: Note['kind'] = 'error') { if (text === this.lastWarn && this.notes.at(-1)?.text === text && performance.now() - this.notes.at(-1)!.at < 4000) return; this.lastWarn = text; this.notes.push({ text, kind, at: performance.now() }); if (this.notes.length > 20) this.notes.shift(); this.onChange() }
+
+  // ── Tiempo ────────────────────────────────────────────────
+  get scripted() { return this.mode === 'demo' && this.kind !== 'tres' }
+  get hands() { return !!this.pump?.hand.ready && this.live.active }
+  /** Instante de las órdenes manuales. */
+  now() { return this.mode === 'cinematic' ? this.cine.t : this.scripted ? this.demoT : this.mode === 'demo' ? (performance.now() - this.runT0) / 1000 : this.live.now() }
+  /** El visor muestra el último fotograma cuyas manos ya se conocen: los anclajes quedan pegados a las yemas. */
+  private shown() {
+    if (this.mode === 'demo' || this.mode === 'cinematic') return this.now()
+    const n = this.live.now(), last = this.director.take.track.obs.at(-1)?.t ?? -9
+    return this.hands && n - last < .22 ? Math.min(n, last) : this.live.ring.at(-1)?.t ?? n
+  }
+  private tick(n: number) {
+    requestAnimationFrame(x => this.tick(x))
+    const dt = Math.min(.1, (n - this.lastRaf) / 1000); this.lastRaf = n
+    if (this.scripted && this.playing) { this.demoT += dt; if (this.demoT >= DUR) { if (this.rec.active || !this.loop) { this.demoT = DUR; this.playing = false; if (this.rec.active) this.rec.stop(); this.onChange() } else this.demoT %= DUR } }
+    if (!this.scripted && this.mode !== 'cinematic' && !this.hands) { const t = this.now(); this.director.observe({ t, left: null, right: null, face: null }) }
+    if (this.pendingStyle) this.flushStyle()
+    if (this.mode === 'cinematic') { this.cine.advance(dt); if (this.cine.busy) return }
+    this.draw()
+  }
+  draw() {
+    const t0 = performance.now(), t = this.shown(), d = this.current(); if (!d) return this.blank()
+    const p: Paint = { background: () => {}, take: d.take, t, hud: this.hud, guides: this.guides && !this.rec.active, manual: d.manual ?? undefined, confirm: d.confirm.progress, tag: this.mode === 'demo' ? 'SIM' : undefined, reduced: this.reduced }
+    if (this.mode === 'demo') { const f = this.demo.frame(t, this.scripted); p.background = c => c.drawImage(f, 0, 0, W, H); if (this.scripted) p.confirm = t > 1.4 && t < 1.77 ? clamp((t - 1.5) / .18) : 0 }
+    else if (this.mode === 'cinematic') { if (!this.cine.ready) return this.blank(); p.background = c => this.cine.draw(c) }
+    else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); p.background = c => this.live.draw(c, f) }
+    this.renderer.paint(p); this.foley.advance(d.take, t)
+    if (this.lat && t >= this.lat.t - .001) { this.latency = performance.now() - this.latAt; this.lat = null }
+    this.measure(t0)
+  }
+  private latAt = 0
+  private measure(t0: number) {
+    void t0; this.times.push(performance.now()); while (this.times.length > 2 && this.times.at(-1)! - this.times[0] > 3000) this.times.shift()
+    if (this.times.length > 20 && this.times.length % 10 === 0) { const g = this.times.slice(1).map((v, i) => v - this.times[i]).sort((a, b) => a - b); this.p95 = g[Math.floor(g.length * .95)]; this.fps = 1000 * g.length / (this.times.at(-1)! - this.times[0]) }
+  }
+  private blank() { const c = ctx(this.canvas); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#0B1212'; c.fillRect(0, 0, this.canvas.width, this.canvas.height) }
+  current(): Director | null { return this.mode === 'cinematic' ? this.cine.director : this.director }
+
+  // ── Modos y fuentes ───────────────────────────────────────
+  private hooks = { onCapture: (l: LayerTake, t: number) => { void this.onCapture(l, t) }, onStyle: (l: LayerTake, r: Request) => { void this.onStyle(l, r) }, onEvent: () => this.onChange() }
+  private fresh(view: View, source: Source) {
+    const old = this.director, d = new Director(view, source, this.hooks); if (source !== 'demo') { d.confirm.mode = old.confirm.mode; d.confirm.calib = old.confirm.calib }
+    d.mode = source === 'demo' || this.cleanFrame ? 'extract' : 'copy'; d.take.track = new Track(900); this.raws.clear(); this.mask = null; this.pre = null; return d
+  }
+  setMode(m: Source) {
+    if (this.rec.active || m === this.mode) return
+    if (this.mode === 'cinematic') this.cine.playing = false
+    if (m === 'demo' || m === 'cinematic') this.stopLive()
+    const was = this.mode; this.mode = m; this.playing = false
+    if (m === 'demo') this.setDemo(this.kind)
+    else if (m !== 'cinematic' && was !== 'live' && was !== 'creator') this.director = this.fresh(this.live.view, m)
+    else if (m !== 'cinematic') { this.director.source = m }
+    if (m === 'creator') this.styleFrom = 'library'
+    this.onChange()
+  }
+  setDemo(k: DemoKind) {
+    this.kind = k; if (this.demo.kind !== k) this.demo = new DemoSource(k)
+    this.demoT = 0; this.runT0 = performance.now(); this.director = k === 'tres' ? this.fresh(demoView, 'demo') : buildDemo(this.demo); this.onChange()
+  }
+  async startCamera(id?: string) { await this.startLive(() => this.live.camera(id)) }
+  async openClip(f: Blob) { await this.startLive(() => this.live.file(f)) }
+  private async startLive(open: () => Promise<void>) {
+    if (this.mode === 'demo' || this.mode === 'cinematic') this.setMode('creator')
+    try { await open(); this.director = this.fresh(this.live.view, this.mode); this.onChange(); await this.startVision() } catch (e) { this.warn((e as Error).message) }
+    this.onChange()
+  }
+  private async startVision() {
+    this.closeVision(); this.visionState = 'cargando'; this.visionError = ''; this.onChange()
+    const p = this.pump = new Pump(this.live.view, o => {
+      if (this.calibrating && o.face) this.calibrating.faces.push(o.face)
+      const before = this.director.cues.length; this.director.observe(o); this.prepare(o.t)
+      if (this.director.cues.length > before) this.mark(o.t)
+    }, e => { this.visionError = e })
+    this.seg = new Task('segment')
+    const r = await Promise.allSettled([p.hand.boot(), p.face.boot(), this.seg.boot()]); if (this.pump !== p) return
+    const bad = r.map((x, i) => x.status === 'rejected' ? ['manos', 'rostro', 'recorte'][i] + ': ' + x.reason.message : '').filter(Boolean)
+    this.visionState = bad.length ? 'parcial' : 'lista'; this.visionError = bad.join(' ')
+    if (bad.length) this.warn('Algunos modelos no cargaron. Puedes seguir con ratón y teclado. ' + this.visionError)
+  }
+  private closeVision() { this.pump?.close(); this.pump = null; this.seg?.close(); this.seg = null; this.visionState = 'apagada' }
+  stopLive() { this.closeVision(); this.live.stop(); this.calibrating = null }
+  private frame(t: number) { this.pump?.offer(t, long => this.live.reduced(t, long)) }
+  /** Cambiar encuadre invalida historial, detecciones pendientes y selección. */
+  setView(v: Partial<Pick<View, 'mirror' | 'fx' | 'fy'>> & { rot?: Rot }) {
+    Object.assign(this.live.view, v); Object.assign(this.scene.view, { rot: this.live.view.rot, mirror: this.live.view.mirror, fx: this.live.view.fx, fy: this.live.view.fy })
+    this.live.clearRing(); this.pump?.reset(); this.director = this.fresh(this.live.view, this.mode === 'demo' ? 'creator' : this.mode); this.onChange()
+  }
+  calibrate() {
+    if (!this.pump?.face.ready) return this.warn('Enciende la cámara para calibrar el rostro.')
+    this.calibrating = { until: performance.now() + 2000, faces: [] }; this.onChange()
+    setTimeout(() => { const f = this.calibrating?.faces ?? []; this.calibrating = null; const c = calibrate(f), bad = validateCalib(c, f.length); if (bad) this.warn(bad); else { this.director.confirm.calib = c; this.calibrated = true; this.warn('Rostro calibrado. Ya puedes ensayar el gesto.', 'info') } this.onChange() }, 2050)
+  }
+  setConfirm(m: ConfirmMode) { this.director.confirm.mode = m; this.director.confirm.reset(); this.onChange() }
+
+  // ── Captura ───────────────────────────────────────────────
+  private mark(t: number) { this.lat = { t }; this.latAt = performance.now() }
+  private zone(q: Box): Box { const [w, h] = orientedSize(this.director.view); return [q[0] / w, q[1] / h, q[2] / w, q[3] / h] }
+  /** Codifica el recorte mientras el marco está quieto: al confirmar solo falta la máscara. */
+  private prepare(t: number) {
+    const d = this.director; if (d.state !== 'Armado' || !d.quad || !this.seg?.ready || this.preBusy || this.pre && t - this.pre.t < 1.2) return
+    const o = d.take.track.obs, a = o.at(-1), b = o.at(-6); if (!a?.left || !a.right || !b?.left || !b.right || dist(a.left[8], b.left[8]) + dist(a.right[8], b.right[8]) + dist(a.left[4], b.left[4]) + dist(a.right[4], b.right[4]) > 60) return
+    const frame = this.live.freeze(t); if (!frame) return
+    const src = d.quad.map(p => unproject(d.view, p)), [w, h] = orientedSize(d.view), bb = bounds(src), m = .12, x = clamp(bb[0] - bb[2] * m, 0, w) | 0, y = clamp(bb[1] - bb[3] * m, 0, h) | 0, box: Box = [x, y, (clamp(bb[0] + bb[2] * (1 + m), 0, w) | 0) - x, (clamp(bb[1] + bb[3] * (1 + m), 0, h) | 0) - y]
+    const raw = crop(uid('pre'), frame, box, this.cleanFrame, roomTint(frame, d.view.mirror)); this.preBusy = true
+    createImageBitmap(raw.image).then(b => this.seg!.call('encode', { imageId: raw.id, bitmap: b }, [b])).then(() => { this.pre = { frame, raw, crop: box, t } }).catch(() => {}).finally(() => { this.preBusy = false })
+  }
+  private async onCapture(l: LayerTake, t: number) {
+    const d = this.director, id = l.capture.id; this.mark(t)
+    if (this.mode === 'demo') {
+      const r = this.demo.cut('demo-' + id, l.capture.cropPx, l.capture.seedPx)
+      if (r) { l.name = r.name; this.demoStyled.set(l.id, r.styled); d.resolveCapture(id, r.assets, t) } else { this.warn('No hay un objeto dentro del marco. Encuadra la planta, la taza o la lámpara.'); d.cancel(t) }
+      return this.onChange()
+    }
+    const z = this.zone(l.capture.cropPx), hits = this.mode === 'creator' ? match(this.scene.props, z) : []
+    if (hits.length > 1) { this.candidates = { layer: l, props: hits }; this.warn('Hay dos objetos registrados en esa zona. Elige uno en el inspector.', 'info') }
+    if (hits.length === 1) return this.useProp(l, hits[0])
+    const frame = this.live.freeze(t)
+    if (!frame) { d.cancel(t); return this.warn('El fotograma de ese gesto ya no estaba disponible. Vuelve a enmarcar.') }
+    let raw: Raw; const p = this.pre
+    if (p && t - p.t < 2.5) { const c = l.capture.cropPx, ix = Math.max(0, Math.min(c[0] + c[2], p.crop[0] + p.crop[2]) - Math.max(c[0], p.crop[0])) * Math.max(0, Math.min(c[1] + c[3], p.crop[1] + p.crop[3]) - Math.max(c[1], p.crop[1])); if (ix / (c[2] * c[3] + p.crop[2] * p.crop[3] - ix) > .85) { raw = p.raw; d.reframe(l, p.crop) } }
+    raw ??= crop(uid('raw'), frame, l.capture.cropPx, this.cleanFrame, roomTint(frame, d.view.mirror)); this.pre = null
+    try { await this.cutLayer(l, raw, d) } catch (e) { this.warn('No se pudo separar el objeto: ' + (e as Error).message); d.cancel(this.now()) }
+    this.onChange()
+  }
+  private async cutLayer(l: LayerTake, raw: Raw, d: Director) {
+    const s = seeds(l.capture), c = await segment(this.seg, raw, s); if (d !== this.director) return
+    this.raws.set(l.id, raw); const a = build(raw.id, raw, c)
+    if (d.resolveCapture(l.capture.id, a, this.now())) { this.mask = new MaskEdit(raw, c.alpha, s); if (a.doubt) this.warn(a.doubt, 'info') }
+  }
+  candidates: { layer: LayerTake; props: Prop[] } | null = null
+  private props = new WeakMap<LayerTake, Prop>()
+  /** Objeto registrado: recorte aprobado y variantes, sin red. */
+  async useProp(l: LayerTake, p: Prop) {
+    this.candidates = null; const d = this.director, [w, h] = orientedSize(d.view), z = p.zone, box: Box = [Math.round(z[0] * w), Math.round(z[1] * h), Math.round(z[2] * w), Math.round(z[3] * h)]
+    const cut = await this.bmp(p.cut); if (d !== this.director) return
+    const clean = this.cleanFrame && crop('c', this.cleanFrame, box, null).image, px = ctx(cut, true).getImageData(0, 0, cut.width, cut.height).data, alpha = new Float32Array(px.length / 4); for (let i = 0; i < alpha.length; i++) alpha[i] = px[4 * i + 3] / 255
+    let cl: Bmp | null = null; if (clean) { cl = make(cut.width, cut.height); ctx(cl).drawImage(clean, 0, 0, cut.width, cut.height) }
+    const f = this.live.at(this.now()), tint = f ? roomTint(f.bmp, d.view.mirror) : undefined
+    const raw: Raw = { id: uid('prop'), w: cut.width, h: cut.height, image: cut, rgba: px, clean: cl, tint }
+    if (!l.assets) d.reframe(l, box); l.name = p.name; this.props.set(l, p)
+    d.resolveCapture(l.capture.id, build(raw.id, raw, { alpha, origin: 'prepared', doubt: null, ms: 0 }, true), this.now()); this.raws.set(l.id, raw); this.mask = new MaskEdit(raw, alpha, []); this.onChange()
+  }
+  propOf(l: LayerTake | null) { return l ? this.props.get(l) ?? this.scene.props.find(p => p.name === l.name) ?? null : null }
+  bmp(b: Blob) { let p = this.bmpCache.get(b); if (!p) { p = fromBlob(b); this.bmpCache.set(b, p) } return p }
+  /** Vuelve a derivar las vistas del objeto tras editar la máscara. */
+  applyMask(doubt: string | null = null) {
+    const l = this.director.active, m = this.mask; if (!l || !m) return
+    const a = build(uid('mask'), m.raw, { alpha: m.alpha, origin: 'local', doubt, ms: 0 }, true); a.maskOrigin = l.assets?.maskOrigin ?? 'local'
+    this.director.resolveCapture(l.capture.id, a, this.now()); const last = l.skins.at(-1)
+    if (last && last.styled.origin === 'local') last.styled = this.localStyle(l, last.styled.style)
+    this.onChange()
+  }
+
+  // ── Estilo ────────────────────────────────────────────────
+  private demoStyled = new Map<string, Bmp>()
+  private localStyle(l: LayerTake, s: StyleId): Styled { return styledFrom(uid('fx'), s, 'local', this.renderer.mat.bakeLocal(l.assets!, s)) }
+  style(s: StyleId) {
+    const d = this.director; if (this.scripted || this.mode === 'cinematic') return
+    if (!d.active) return this.warn('Primero enmarca y captura un objeto.', 'info')
+    if (!d.active.assets) { this.pendingStyle = { id: d.active.id, s }; return }
+    d.style(this.now(), s); this.onChange()
+  }
+  private pendingStyle: { id: string; s: StyleId } | null = null
+  private async onStyle(l: LayerTake, r: Request) {
+    const d = this.director
+    try {
+      if (this.styleFrom === 'api' && this.mode !== 'creator') {
+        const img = await this.edits.request({ requestId: r.requestId, captureId: r.captureId, styleId: r.styleId, subject: /planta/i.test(l.name) ? 'planta' : 'objeto', image: await toBlob(l.assets!.orig) }, () => this.onChange())
+        if (!d.accepts(r)) return
+        const b = await fromBlob(img.blob); if (!hasRealAlpha(b)) throw new Error('La imagen recibida no tiene fondo transparente real. Rechazada.')
+        this.lastResult = { layer: l.id, style: r.styleId, blob: img.blob, simulated: img.simulated }
+        d.resolveStyle(this.now(), r, styledFrom(r.requestId, r.styleId, img.simulated ? 'demo' : 'api', fitStyled(b, l.assets!)))
+      } else {
+        const v = this.propOf(l)?.variants.find(v => v.style === r.styleId)
+        if (v) { const b = await this.bmp(v.blob); d.resolveStyle(this.now(), r, styledFrom(v.id, v.style, v.origin, fitStyled(b, l.assets!, v.adj))) }
+        else if (this.mode === 'demo' && r.styleId === 'cyberpunk' && this.demoStyled.has(l.id)) d.resolveStyle(this.now(), r, styledFrom('demo-' + l.id, 'cyberpunk', 'demo', this.demoStyled.get(l.id)!))
+        else d.resolveStyle(this.now(), r, this.localStyle(l, r.styleId))
+      }
+    } catch (e) { if (d.failStyle(r, (e as Error).message)) this.warn((e as Error).message) }
+    this.onChange()
+  }
+  /** Variante de biblioteca elegida para Cinematic. */
+  cineVariant: string | null = null
+  lastResult: { layer: string; style: StyleId; blob: Blob; simulated: boolean } | null = null
+  /** Guarda el resultado aprobado como variante del objeto. */
+  async keepResult() { const r = this.lastResult, l = this.director.take.layers.find(x => x.id === r?.layer); if (!r || !l) return; const p = await this.register(l); this.setVariant(p, { id: uid('var'), style: r.style, origin: r.simulated ? 'demo' : 'api', blob: r.blob, adj: { s: 1, dx: 0, dy: 0, r: 0 } }); this.lastResult = null; this.warn(`Variante guardada en ${p.name}.`, 'info') }
+  rejectResult() { const r = this.lastResult; if (!r) return; this.director.undo(this.now(), r.layer); this.lastResult = null; this.onChange() }
+
+  // ── Biblioteca Creator ────────────────────────────────────
+  useScene(s: Scene) { this.scene = s; Object.assign(this.live.view, s.view); this.cleanFrame = null; if (s.clean) void fromBlob(s.clean).then(b => { this.cleanFrame = b; if (this.mode !== 'demo') this.director.mode = 'extract'; this.onChange() }); this.onChange() }
+  async takeReference(which: 'clean' | 'present') {
+    const f = this.live.ring.at(-1), b = f && this.live.freeze(f.t); if (!b) return this.warn('Enciende la cámara o abre un clip antes de guardar la referencia.')
+    const blob = await toBlob(b); this.scene[which] = blob; if (which === 'clean') { this.cleanFrame = b; this.director.mode = 'extract' }
+    if (this.scene.clean && this.scene.present) this.checkRefs().catch(() => {}); this.warn(which === 'clean' ? 'Fondo limpio guardado. No muevas la cámara.' : 'Objeto presente guardado.', 'info')
+  }
+  /** Si las esquinas difieren, la cámara se movió y el modo extraer dejaría un doble borde. */
+  private async checkRefs() {
+    const [a, b] = await Promise.all([this.bmp(this.scene.clean!), this.bmp(this.scene.present!)]), d = [a, b].map(x => { const c = make(32, 32), g = ctx(c, true); g.drawImage(x, 0, 0, 32, 32); return g.getImageData(0, 0, 32, 32).data }); let n = 0
+    for (let i = 0; i < 1024; i++) if (Math.abs(d[0][4 * i] - d[1][4 * i]) + Math.abs(d[0][4 * i + 1] - d[1][4 * i + 1]) + Math.abs(d[0][4 * i + 2] - d[1][4 * i + 2]) > 60) n++
+    if (n > 420) { this.director.mode = 'copy'; this.warn('El fondo limpio y el objeto presente no coinciden: parece que la cámara o la luz cambiaron. Volví al modo copiar.') }
+  }
+  async register(l = this.director.active): Promise<Prop> {
+    if (!l?.assets) throw new Error('Captura un objeto primero.')
+    const old = this.props.get(l); if (old) { old.cut = await toBlob(l.assets.orig); this.onChange(); return old }
+    const n = l.name.startsWith('objeto') ? `planta-${String(this.scene.props.length + 1).padStart(2, '0')}` : l.name, p: Prop = { id: uid('prop'), name: n, zone: this.zone(l.capture.cropPx), cut: await toBlob(l.assets.orig), variants: [] }
+    this.scene.props.push(p); l.name = n; this.props.set(l, p); this.onChange(); return p
+  }
+  setVariant(p: Prop, v: Variant) { p.variants = p.variants.filter(x => x.style !== v.style).concat(v); this.onChange() }
+  async importVariant(f: Blob, s: StyleId) {
+    const l = this.director.active; if (!l?.assets) return this.warn('Captura el objeto al que pertenece la variante.', 'info')
+    try {
+      const b = await fromBlob(f); if (!hasRealAlpha(b)) return this.warn('La imagen no tiene fondo transparente real. Expórtala como PNG con alfa.')
+      const p = await this.register(l), v: Variant = { id: uid('var'), style: s, origin: 'prepared', blob: f, adj: { s: 1, dx: 0, dy: 0, r: 0 } }; this.setVariant(p, v); this.apply(l, v); this.warn(`Variante ${s} lista en ${p.name}.`, 'info')
+    } catch (e) { this.warn('No se pudo leer la imagen: ' + (e as Error).message) }
+  }
+  private apply(l: LayerTake, v: Variant) { if (l.skins.at(-1)?.styled.style === v.style) void this.adjust(v.adj); else this.style(v.style) }
+  async adjust(a: Partial<Adj>) {
+    const l = this.director.active, sk = l?.skins.at(-1), v = this.propOf(l)?.variants.find(x => x.style === sk?.styled.style); if (!l?.assets || !sk || !v) return
+    Object.assign(v.adj, a); const b = await this.bmp(v.blob); sk.styled = styledFrom(v.id + JSON.stringify(v.adj), v.style, v.origin, fitStyled(b, l.assets, v.adj)); this.onChange()
+  }
+  async save() { try { await saveScene(this.scene); this.warn(`Escena «${this.scene.name}» guardada en este navegador.`, 'info') } catch (e) { this.warn('No se pudo guardar: ' + (e as Error).message) } }
+
+  // ── Órdenes ───────────────────────────────────────────────
+  confirm() {
+    const d = this.director; if (this.scripted) { this.toggle(); return } if (this.mode === 'cinematic') { this.cine.playing = !this.cine.playing; return this.onChange() }
+    const t = this.shown(); if (d.state === 'Armado' || d.manual) { if (!d.capture(t)) this.warn('El marco todavía no es válido. Ábrelo un poco más.', 'info') } else if (d.state === 'Corregir') d.accept(); else if (d.state === 'Buscar') this.warn(this.hands ? 'Forma un marco con índices y pulgares.' : 'Arrastra un rectángulo alrededor del objeto.', 'info'); this.onChange()
+  }
+  fix() { if (this.scripted) return; this.director.fixHere(this.now()); this.onChange() }
+  remove() { if (this.scripted) return; const g = this.director.active?.gen; if (g?.status === 'pending') this.edits.cancel(g.requestId); this.director.remove(this.now()); this.mask = null; this.onChange() }
+  undo(id?: string) { if (this.scripted) return; if (!this.director.undo(this.now(), id)) this.warn('No queda nada por deshacer.', 'info'); this.syncMask(); this.onChange() }
+  cancel() { if (this.scripted) return; const g = this.director.active?.gen, r = this.director.cancel(this.now()); if (r === 'solicitud' && g) this.edits.cancel(g.requestId); this.drag = null; this.candidates = null; this.onChange() }
+  select(id: string) { this.director.select(this.now(), id); this.syncMask(); this.onChange() }
+  private syncMask() { const l = this.director.active, r = l && this.raws.get(l.id); if (!l?.assets || !r) { this.mask = null; return } const d = ctx(l.assets.orig, true).getImageData(0, 0, r.w, r.h).data, a = new Float32Array(r.w * r.h); for (let i = 0; i < a.length; i++) a[i] = d[4 * i + 3] / 255; this.mask = new MaskEdit(r, a, seeds(l.capture)) }
+  /** Otro objeto, conservando los ya fijados. */
+  another() { if (!this.scripted) { this.director.another(this.now()); this.mask = null; this.onChange() } }
+  /** Repite la escena. La biblioteca y las variantes quedan intactas. */
+  reset() {
+    this.edits.cancelAll(); this.lastResult = null
+    if (this.scripted) { this.demoT = 0; this.playing = true } else if (this.mode === 'demo') this.setDemo(this.kind); else if (this.mode === 'cinematic') this.cine.seek(0)
+    else { const m = this.director.mode; this.live.rezero(); this.pump?.reset(); this.director = this.fresh(this.live.view, this.mode); this.director.mode = m }
+    this.renderer.mat.sweep(); this.onChange()
+  }
+  toggle() { if (this.mode === 'cinematic') this.cine.playing = !this.cine.playing; else { if (this.demoT >= DUR) this.demoT = 0; this.playing = !this.playing } this.onChange() }
+  seek(t: number) { if (this.mode === 'cinematic') this.cine.seek(t); else { this.playing = false; this.demoT = clamp(t, 0, DUR) } this.onChange() }
+
+  // ── Puntero ───────────────────────────────────────────────
+  private pt(e: PointerEvent | WheelEvent) { return pointerToComp(this.canvas.getBoundingClientRect(), e.clientX, e.clientY, W, H) }
+  private down(e: PointerEvent) {
+    if (this.scripted || e.button) return; if (this.mode === 'cinematic') { const p = this.pt(e); this.drag = { kind: 'rect', a: p }; return }
+    const d = this.director, p = this.pt(e), t = this.now(), l = d.hit(t, p); this.canvas.setPointerCapture(e.pointerId)
+    if (l) { if (l.id !== d.take.activeId) this.select(l.id); this.drag = { kind: 'layer', g: grip([p], xfAt(l, t)) }; return }
+    if (d.manual && !e.shiftKey && Math.abs(p.x - (d.manual[0].x + d.manual[1].x) / 2) < (d.manual[1].x - d.manual[0].x) / 2 && Math.abs(p.y - (d.manual[0].y + d.manual[3].y) / 2) < (d.manual[3].y - d.manual[0].y) / 2) { d.seed = p; return this.onChange() }
+    if (d.state === 'Fijo') this.another(); if (d.state === 'Buscar' || d.state === 'Armado') this.drag = { kind: 'rect', a: p }
+  }
+  private rect(a: { x: number; y: number }, b: { x: number; y: number }): Quad { const x0 = clamp(Math.min(a.x, b.x), 0, W), x1 = clamp(Math.max(a.x, b.x), 0, W), y0 = clamp(Math.min(a.y, b.y), 0, H), y1 = clamp(Math.max(a.y, b.y), 0, H); return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }
+  private moveTo(e: PointerEvent) {
+    if (!this.drag) return; const p = this.pt(e), d = this.director
+    if (this.drag.kind === 'rect') { const q = this.rect(this.drag.a, p); if (dist(this.drag.a, p) > 24) { if (this.mode === 'cinematic') this.cine.manual(q); else { d.manual = q; d.seed = null } } }
+    else { if (d.state !== 'Movimiento') { if (dist(this.drag.g.p[0], p) < 6) return; d.begin(this.now()); this.onChange() } d.put(this.now(), manipulate(this.drag.g, [p])) }
+  }
+  private up(e: PointerEvent) {
+    const g = this.drag; this.drag = null; if (!g) return
+    if (g.kind === 'layer') { if (this.director.state === 'Movimiento') this.director.end(this.now()) }
+    else if (this.mode === 'demo' && dist(g.a, this.pt(e)) < 24) { const o = this.demo.objectAt(g.a); if (o) { const h = { planta: 420, taza: 190, lampara: 350 }[o.name] * o.s, w = { planta: 215, taza: 110, lampara: 122 }[o.name] * o.s; this.director.manual = this.rect({ x: o.x - w, y: o.y - h }, { x: o.x + w, y: o.y + 26 }) } }
+    this.onChange()
+  }
+  private wheel(e: WheelEvent) {
+    const l = this.director.active; if (this.scripted || this.mode === 'cinematic' || !l?.assets) return; e.preventDefault()
+    const t = this.now(), xf: XF = { ...xfAt(l, t) }, v = (e.deltaY || e.deltaX) * (e.deltaMode ? 30 : 1); if (this.director.state !== 'Movimiento') this.director.begin(t)
+    if (e.shiftKey) xf.a += v * .0012; else xf.s = clamp(xf.s * Math.exp(-v * .0011), .25, 4); this.director.put(t, xf); clearTimeout(this.wheelT); this.wheelT = window.setTimeout(() => { if (this.director.state === 'Movimiento' && !this.drag) this.director.end(this.now()); this.onChange() }, 260)
+  }
+  private wheelT = 0
+
+  // ── Grabación ─────────────────────────────────────────────
+  setQuality(w: number) { if (this.rec.active) return; this.canvas.width = w; this.canvas.height = w * 16 / 9; this.onChange() }
+  async record(): Promise<Clip | null> {
+    if (this.rec.active) { this.rec.stop(); return null } if (this.countdown) { this.countdown = 0; this.onChange(); return null }
+    if (this.mode === 'cinematic') { this.warn('En Cinematic usa «Exportar»: procesa cada fotograma del archivo.', 'info'); return null }
+    if (this.mode !== 'demo' && !this.live.active) { this.warn('Enciende la cámara antes de grabar.'); return null }
+    if (this.scripted) { this.playing = false; this.demoT = 0 } else if (this.mode === 'creator') this.reset()
+    for (let n = 3; n > 0; n--) { this.countdown = n; this.onChange(); await new Promise(r => setTimeout(r, 1000)); if (!this.countdown) return null }
+    this.countdown = 0; if (this.scripted) { this.draw(); this.playing = true }
+    try {
+      const audio = [this.recordAudio ? this.foley.track() : null, this.mic?.getAudioTracks()[0]?.clone() ?? null], mix = audio.filter(Boolean).length > 1 ? this.mixTracks(audio as MediaStreamTrack[]) : audio.find(Boolean) ?? null
+      const p = this.rec.start(this.canvas, [mix]); this.onChange(); const c = await p; audio.forEach(a => a?.stop()); this.onChange(); return c
+    } catch (e) { this.warn((e as Error).message); this.playing = false; return null }
+  }
+  private mixTracks(t: MediaStreamTrack[]) { const c = new AudioContext(), o = c.createMediaStreamDestination(); t.forEach(k => c.createMediaStreamSource(new MediaStream([k])).connect(o)); return o.stream.getAudioTracks()[0] }
+  async setMic(on: boolean) { if (!on) { this.mic?.getTracks().forEach(t => t.stop()); this.mic = null } else { try { this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } }) } catch { this.warn('No se pudo usar el micrófono. El teclado sigue funcionando.') } } this.onChange() }
+  sceneName() { return this.mode === 'demo' ? SCENES[this.kind].name : this.scene.name }
+  /** Recursos vivos, para comprobar que no crecen. */
+  resources() { return { textures: this.renderer.mat.textures, ring: this.live.ring.length, tracks: this.live.stream?.getTracks().length ?? 0, layers: this.director.take.layers.length, raws: this.raws.size, clips: this.rec.clips.length } }
+  /** Tras resolver un recorte, aplica el estilo que se pidió mientras tanto. */
+  flushStyle() { const p = this.pendingStyle, l = this.director.active; if (p && l?.id === p.id && l.assets) { this.pendingStyle = null; this.style(p.s) } }
+}
+export const styleName = (s: StyleId | null) => STYLES.find(x => x.id === s)?.name ?? 'Sin estilo'
+export { project }

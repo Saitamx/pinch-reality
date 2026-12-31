@@ -17,7 +17,7 @@ vec3 nrm(vec2 q){ // relieve: silueta suave + detalle de luminancia
   return normalize(vec3(-(dx*3.+lx)*k, -(dy*3.+ly)*k, 1.)); }
 `
 /** Reinterpreta el recorte como otro material. Es un efecto gráfico local, no una imagen generada. */
-const BAKE = LIB + `uniform int uStyle;
+const BAKE = LIB + `uniform int uStyle; uniform vec2 uLum;
 vec3 grad4(float t, vec3 a, vec3 b, vec3 c, vec3 d){ return t<.33 ? mix(a,b,t/.33) : t<.7 ? mix(b,c,(t-.33)/.37) : mix(c,d,(t-.7)/.3); }
 void main(){
   vec4 s = un(texture(uA,uv)); float E = texture(uX,uv).r; vec3 n = nrm(uv);
@@ -26,25 +26,28 @@ void main(){
   float warm = clamp((s.r-s.g)*4.,0.,1.), brush = vn(vec2(uv.x*18., uv.y*340.))*.5+vn(vec2(uv.x*60.,uv.y*900.))*.5;
   float key = pow(max(0.,dot(n,normalize(vec3(-.55,-.6,.62)))),2.), cool = pow(max(0.,dot(n,normalize(vec3(.8,.1,.45)))),3.);
   float env = .5+.5*sin(n.x*5.+n.y*7.+L*6.); vec3 c;
-  float T = clamp(L*1.15+key*.35-.12,0.,1.);
+  float N = (L-uLum.x)/max(uLum.y,.07);                       // luminancia relativa al propio objeto
+  float T = clamp(.36+N*.2+key*.34+cool*.1,0.,1.); float neutral = 1.-smoothstep(.04,.2,max(s.r,max(s.g,s.b))-min(s.r,min(s.g,s.b)));
   if(uStyle==0){
     vec3 leaf = grad4(T, vec3(.012,.045,.058), vec3(.045,.19,.215), vec3(.17,.47,.48), vec3(.78,1.,.96));
     vec3 pot = grad4(T, vec3(.016,.022,.026), vec3(.07,.09,.1), vec3(.24,.28,.29), vec3(.9,.93,.9)) * (.8+.4*brush);
     c = mix(leaf*(.86+.22*brush), pot, warm*(1.-green*.6));
     c += vec3(.95,.56,.36)*key*env*.28*(.35+warm);
     c += vec3(.25,.85,.86)*cool*.55;
-    float fib = clamp(max(ridge*(1.-warm)*1.0, E*.75),0.,1.); c = mix(c, vec3(.42,.98,.93), fib*.85);
+    c = mix(c, pot*1.05+vec3(.0,.02,.022), neutral*.55);
+    float line = smoothstep(.94,.985,sin((uv.y+n.x*.05+vn(uv*3.)*.02)*62.)) * neutral * smoothstep(.3,.8,texture(uX,uv).g);
+    float fib = clamp(max(max(ridge*(1.-warm), E*.7), line),0.,1.); c = mix(c, vec3(.42,.98,.93), fib*.85);
     c += vec3(.81,1.,.38)*step(.985,h1(floor(uv/px/5.)))*ridge*.8;
   } else if(uStyle==1){
     float ca = pow(vn(uv*vec2(9.,7.)+n.xy*2.6)*vn(uv*vec2(17.,13.)-n.xy*3.4),1.4)*2.4;
-    c = grad4(clamp(T*.8+env*.3,0.,1.), vec3(.05,.045,.06), vec3(.24,.23,.27), vec3(.62,.66,.68), vec3(1.,.99,.95));
-    c += vec3(1.,.63,.2)*ca*.85; c += vec3(1.,.9,.7)*pow(key,3.)*.8 + vec3(.45,.75,.95)*cool*.7;
+    c = grad4(clamp(T*.8+env*.22-.08,0.,1.), vec3(.05,.04,.045), vec3(.2,.17,.18), vec3(.56,.55,.53), vec3(1.,.99,.95));
+    c += vec3(1.,.63,.2)*ca*.6; c += vec3(1.,.9,.7)*pow(key,3.)*.8 + vec3(.45,.75,.95)*cool*.7;
     c = mix(c, vec3(1.,.96,.86), max(E*.8, ridge*.5));
   } else {
     float ten = smoothstep(.35,.9,sin((uv.x*1.6+uv.y+vn(uv*7.)*.35)*70.)*.5+.5);
     c = grad4(T, vec3(.035,.018,.02), vec3(.2,.12,.115), vec3(.52,.44,.4), vec3(.97,.94,.86));
-    c = mix(c, c*vec3(1.25,.72,.66), ten*.6); c += vec3(.95,.9,.8)*pow(key,2.)*env*.6 + vec3(.35,.5,.55)*cool*.5;
-    c = mix(c, vec3(.9,.86,.78), E*.6); c = mix(c, vec3(1.,.36,.22), ridge*.45);
+    c = mix(c, c*vec3(.5,.36,.36), ten*.55); c += vec3(.95,.9,.8)*pow(key,2.)*env*.6 + vec3(.35,.5,.55)*cool*.5;
+    c = mix(c, vec3(.9,.86,.78), E*.6); c = mix(c, vec3(.92,.42,.28), ridge*.35);
   }
   o = vec4(clamp(c,0.,1.)*s.a, s.a);
 }`
@@ -118,7 +121,10 @@ export class Material {
   bakeLocal(a: ObjectAssets, style: StyleId, seed = 7): Bmp {
     const o = make(a.w, a.h), g = ctx(o)
     if (!this.ok) { g.drawImage(a.orig, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(20,90,95,.65)'; g.fillRect(0, 0, a.w, a.h); g.drawImage(a.line, 0, 0); return o }
-    this.run(this.bake, a.w, a.h, a.orig, a.orig, a.aux, u => { this.gl!.uniform1i(u.uStyle, { cyberpunk: 0, cristal: 1, biomecanico: 2 }[style]); this.gl!.uniform1f(u.uSeed, seed); if (u.uT) this.gl!.uniform1f(u.uT, 0) })
+    const q = make(24, 24), qg = ctx(q, true); qg.drawImage(a.orig, 0, 0, 24, 24)
+    const d = qg.getImageData(0, 0, 24, 24).data, v: number[] = []; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 160) v.push((d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114) / 255)
+    const m = v.reduce((x, y) => x + y, 0) / (v.length || 1), sd = Math.sqrt(v.reduce((x, y) => x + (y - m) ** 2, 0) / (v.length || 1))
+    this.run(this.bake, a.w, a.h, a.orig, a.orig, a.aux, u => { this.gl!.uniform1i(u.uStyle, { cyberpunk: 0, cristal: 1, biomecanico: 2 }[style]); this.gl!.uniform1f(u.uSeed, seed); this.gl!.uniform2f(u.uLum, m, sd); if (u.uT) this.gl!.uniform1f(u.uT, 0) })
     g.drawImage(this.canvas, 0, 0); return o
   }
   /** `p` recorre la altura del recorte: ≤ 0 anterior, ≥ 1,1 nuevo. */

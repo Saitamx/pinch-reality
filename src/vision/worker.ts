@@ -1,9 +1,10 @@
 /// <reference lib="webworker" />
 // Patrón de `import` en workers de módulo tomado de mediapipe-samples-web (Apache-2.0, 7a71c4e).
-import { BrushMode, FaceLandmarker, FilesetResolver, HandLandmarker, InteractiveSegmenter } from '@mediapipe/tasks-vision'
+import { FaceLandmarker, FilesetResolver, HandLandmarker, InteractiveSegmenter } from '@mediapipe/tasks-vision'
 import { guided, luma } from './derive.ts'
 const g = self as unknown as DedicatedWorkerGlobalScope & { import?: unknown; ModuleFactory?: unknown }
 if (typeof g.import !== 'function') g.import = async (url: string) => { const m = await import(/* @vite-ignore */ url); if (m?.default && !g.ModuleFactory) g.ModuleFactory = m.default; return m }
+// Los tipos de 1.5.0 declaran BrushMode, pero el paquete no lo exporta en ejecución: 1 = positivo, 2 = negativo.
 type Kind = 'hand' | 'face' | 'segment'
 let kind: Kind, task: HandLandmarker | FaceLandmarker | InteractiveSegmenter | null = null, imageId = '', last = 0
 async function init(m: { kind: Kind; base: string; delegate: 'GPU' | 'CPU' }) {
@@ -37,17 +38,21 @@ function detect(m: { bitmap: ImageBitmap; ms: number }) {
 }
 export type Stroke2 = { add: boolean; pts: { x: number; y: number }[] }
 let L: Float32Array, W0 = 0, H0 = 0
-function segment(m: { imageId: string; bitmap: ImageBitmap | null; strokes: Stroke2[] }) {
-  const t0 = performance.now(), s = task as InteractiveSegmenter
+function encode(m: { imageId: string; bitmap: ImageBitmap | null }) {
+  const s = task as InteractiveSegmenter
   if (m.bitmap && m.imageId !== imageId) {
     W0 = m.bitmap.width; H0 = m.bitmap.height; imageId = m.imageId
     const c = new OffscreenCanvas(W0, H0).getContext('2d', { willReadFrequently: true })!; c.drawImage(m.bitmap, 0, 0); L = luma(c.getImageData(0, 0, W0, H0).data)
     s.setImage(m.bitmap)
   }
   m.bitmap?.close()
+}
+function segment(m: { imageId: string; bitmap: ImageBitmap | null; strokes: Stroke2[] }) {
+  const t0 = performance.now(), s = task as InteractiveSegmenter
+  encode(m)
   if (m.imageId !== imageId) throw new Error('El recorte ya no está cargado.')
   // Un clic se convierte en un trazo mínimo: el modelo descarta trazos de longitud cero.
-  const mask = s.segment(m.strokes.map(k => ({ brushMode: k.add ? BrushMode.POSITIVE : BrushMode.NEGATIVE, isCompleted: true, point: k.pts.length > 1 ? k.pts : [0, .006, .012, .018].map(d => ({ x: Math.min(1, k.pts[0].x + d), y: Math.min(1, k.pts[0].y + d / 2) })) })))
+  const mask = s.segment(m.strokes.map(k => ({ brushMode: (k.add ? 1 : 2) as 1, isCompleted: true, point: k.pts.length > 1 ? k.pts : [0, .006, .012, .018].map(d => ({ x: Math.min(1, k.pts[0].x + d), y: Math.min(1, k.pts[0].y + d / 2) })) })))
   const v = mask.getAsFloat32Array(), mw = mask.width, mh = mask.height, a = new Float32Array(W0 * H0)
   for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
     const u = Math.min(mw - 1.001, Math.max(0, (x + .5) * mw / W0 - .5)), w = Math.min(mh - 1.001, Math.max(0, (y + .5) * mh / H0 - .5)), i = u | 0, j = w | 0, p = u - i, q = w - j, o = j * mw + i
@@ -62,7 +67,7 @@ function segment(m: { imageId: string; bitmap: ImageBitmap | null; strokes: Stro
 g.onmessage = async (e: MessageEvent) => {
   const m = e.data
   try {
-    const r = m.op === 'init' ? { delegate: await init(m) } : m.op === 'detect' ? detect(m) : m.op === 'segment' ? segment(m) : m.op === 'close' ? (task?.close(), task = null, {}) : {}
+    const r = m.op === 'init' ? { delegate: await init(m) } : m.op === 'detect' ? detect(m) : m.op === 'segment' ? segment(m) : m.op === 'encode' ? (encode(m), {}) : m.op === 'close' ? (task?.close(), task = null, {}) : {}
     g.postMessage({ id: m.id, ok: true, ...r }, 'alpha' in r ? [(r.alpha as Float32Array).buffer] : [])
   } catch (x) { m.bitmap?.close?.(); g.postMessage({ id: m.id, ok: false, error: x instanceof Error ? x.message : String(x) }) }
 }
