@@ -1,5 +1,5 @@
 import type { WinClip } from '../render/windows.ts'
-import { STYLES, W, type Source, type StyleId } from '../types.ts'
+import { STYLES, W, WIDE, type Source, type StyleId } from '../types.ts'
 import { App, styleName } from './app.ts'
 import { $, dis, h, pickFile, put, seg, show } from './dom.ts'
 import { DUR, type DemoKind } from '../source/demo.ts'
@@ -47,6 +47,15 @@ export function mount(root: HTMLElement) {
   const rot = h('select', { onchange: () => a.setView({ rot: +rot.value as Rot }) }, ...[0, 90, 180, 270].map(r => h('option', { value: String(r) }, r + '°'))), mir = h('input', { type: 'checkbox', onchange: () => a.setView({ mirror: mir.checked }) })
   const fx = h('input', { type: 'range', min: '0', max: '1', step: '.01', onchange: () => a.setView({ fx: +fx.value }) }), conf = h('select', { onchange: () => a.setConfirm(conf.value as ConfirmMode) }, h('option', { value: 'wink' }, 'Guiño'), h('option', { value: 'still' }, 'Cuadro quieto'), h('option', { value: 'nod' }, 'Asentir'), h('option', { value: 'mouth' }, 'Boca abierta')), cal = btn('Calibrar rostro', () => a.calibrate())
   const camSec = sec('Fuente', cam, camNote, find, h('div', { class: 'row' }, start, btn('Abrir clip', async () => { const f = await pickFile('video/*'); if (f) await a.openClip(f) })), info, field('Giro', rot), field('Espejo', mir), field('Centro horizontal', fx), field('Confirmar con', conf), cal)
+  /** El lienzo, los efectos y la grabación se crean a la medida, así que cambiar de formato vuelve a abrir la página. */
+  const format = (wide: boolean, mode: Source = 'creator') => {
+    if (wide === WIDE) return
+    if (a.rec.active) return a.warn('Termina la grabación antes de cambiar el formato.', 'info')
+    if (a.rec.clips.some(c => !c.saved)) return a.warn('Descarga o descarta tus tomas antes de cambiar el formato: se perderían al recargar.', 'info')
+    try { localStorage.setItem('re.formato', wide ? 'h' : 'v'); sessionStorage.setItem('re.abrir', JSON.stringify({ mode, cam: !!a.live.stream })) } catch { return a.warn('El navegador no dejó guardar el formato.') } location.reload()
+  }
+  const fmt = seg<'v' | 'h'>('Formato', [['v', 'Vertical 9:16'], ['h', 'Horizontal 16:9']], () => WIDE ? 'h' : 'v', v => format(v === 'h'))
+  camSec.insertBefore(field('Formato', fmt), camSec.children[1] ?? null)
   const tilt = h('input', { type: 'checkbox', checked: true, onchange: () => { a.tiltOn = tilt.checked } })
   const handFx = h('div', { class: 'fx', role: 'group', 'aria-label': 'Efecto en las manos' }, ...[...FX, { id: 'video' as const, name: 'Ventanas de video' }, { id: 'no' as const, name: 'Sin efecto' }].map(f => { const b = h('button', { type: 'button', onclick: () => { a.handFx = f.id; if (f.id === 'invisible' && !a.hasPlate && !a.cloak) void a.capturePlate(); refresh() } }, f.name); b.dataset.f = f.id; return b })), cloak = btn('Capturar fondo vacío', () => void a.capturePlate()), shuf = h('input', { type: 'checkbox', onchange: () => { a.fxShuffle = shuf.checked } }), fxSec = sec('Efecto en las manos', handFx, field('Cambiar inclinando la cabeza', tilt), field('Otro filtro al volver las manos', shuf), cloak, h('p', { class: 'note' }, 'Invisible: deja la cámara fija, sal de la escena y espera los tres avisos. Después, lo que encierres con las manos muestra lo que hay detrás.'), h('p', { class: 'note' }, 'Aparece dentro del marco de tus dedos. Estira también el medio, el anular o el meñique de ambas manos para sumar bandas. La tecla E cambia el efecto.'))
   const clean = h('canvas', { width: 72, height: 128 }), present = h('canvas', { width: 72, height: 128 }), props = h('ul', { class: 'props' }), impStyle = h('select', { 'aria-label': 'Estilo de la variante' }, ...STYLES.map(s => h('option', { value: s.id }, s.name)))
@@ -80,10 +89,10 @@ export function mount(root: HTMLElement) {
   const voice = sec('Voz', vtext, vb, vst, h('p', { class: 'note' }, 'Captura · Cyberpunk · Cristal · Biomecánico · Fija · Deshaz · Cancela'))
   const tech = h('dl', {}), techSec = h('details', {}, h('summary', {}, 'Técnica'), tech, h('ul', { class: 'log', id: 'log' }))
   // ── Centro ──
-  const count = h('div', { class: 'count', 'aria-live': 'assertive' }), stage = h('div', { class: 'stage' }, a.canvas, count, h('div', { class: 'empty', id: 'empty' })), play = btn('Reproducir', () => a.toggle()), out = h('output', {}), scrub = h('input', { type: 'range', min: '0', max: '12', step: '.01', value: '0', 'aria-label': 'Tiempo de la toma', oninput: () => a.seek(+scrub.value) }), marks = h('div', { class: 'marks' }), rec = btn('Grabar', () => void record(), { class: 'b rec' }), q = h('select', { 'aria-label': 'Resolución', onchange: () => a.setQuality(+q.value) }, h('option', { value: '1080' }, '1080 × 1920'), h('option', { value: '720' }, '720 × 1280'))
+  const count = h('div', { class: 'count', 'aria-live': 'assertive' }), stage = h('div', { class: 'stage' }, a.canvas, count, h('div', { class: 'empty', id: 'empty' })), play = btn('Reproducir', () => a.toggle()), out = h('output', {}), scrub = h('input', { type: 'range', min: '0', max: '12', step: '.01', value: '0', 'aria-label': 'Tiempo de la toma', oninput: () => a.seek(+scrub.value) }), marks = h('div', { class: 'marks' }), rec = btn('Grabar', () => void record(), { class: 'b rec' }), q = h('select', { 'aria-label': 'Resolución', onchange: () => a.setQuality(+q.value) }, h('option', { value: '1080' }, WIDE ? '1920 × 1080' : '1080 × 1920'), h('option', { value: '720' }, WIDE ? '1280 × 720' : '720 × 1280'))
   const snd = h('input', { type: 'checkbox', onchange: () => { a.foley.enable(snd.checked); a.recordAudio = snd.checked } }), micb = h('input', { type: 'checkbox', onchange: () => void a.setMic(micb.checked) }), exp = btn('Exportar', () => void render()), wav = btn('Sonido WAV', async () => { const t = a.current()?.take; if (t) download((await renderWav(t, a.mode === 'cinematic' ? a.cine.duration : a.scripted ? DUR : Math.max(12, a.now()))).wav, 'reality-editor-sonido.wav') })
   const track = h('div', { class: 'track' }, scrub, marks), bar2 = h('div', { class: 'transport' }, h('div', { class: 'line' }, play, track, out), h('div', { class: 'line' }, rec, q, h('label', { class: 'ck' }, snd, 'Sonido'), h('label', { class: 'ck' }, micb, 'Micrófono'), h('span', { class: 'sp' }), wav, exp))
-  const modes = seg<Source>('Modo', [['demo', 'Demo'], ['creator', 'Creator'], ['live', 'Live'], ['cinematic', 'Cinematic']], () => a.mode, v => a.setMode(v)), fps = h('span', { class: 'mono' }), left = h('aside', { class: 'left' }, demoSec, camSec, fxSec, winSec, shelf, cineSec), right = h('aside', { class: 'right' }, take, styleSec, mask, voice, techSec), toast = h('div', { class: 'toast', role: 'status' }), takes = h('dialog', { class: 'takes' })
+  const modes = seg<Source>('Modo', [['demo', 'Demo'], ['creator', 'Creator'], ['live', 'Live'], ['cinematic', 'Cinematic']], () => a.mode, v => { if (WIDE && (v === 'demo' || v === 'cinematic')) return void format(false, v); a.setMode(v) }), fps = h('span', { class: 'mono' }), left = h('aside', { class: 'left' }, demoSec, camSec, fxSec, winSec, shelf, cineSec), right = h('aside', { class: 'right' }, take, styleSec, mask, voice, techSec), toast = h('div', { class: 'toast', role: 'status' }), takes = h('dialog', { class: 'takes' })
   const drawer = (s: 'left' | 'right') => { const o = root.dataset.open === s ? '' : s; root.dataset.open = o }
   root.append(h('header', {}, h('button', { type: 'button', class: 'b dr', onclick: () => drawer('left') }, 'Fuente'), h('h1', {}, h('i', {}), 'Reality Editor'), modes, h('span', { class: 'sp' }), fps, h('button', { type: 'button', class: 'b dr', onclick: () => drawer('right') }, 'Inspector')), h('div', { class: 'body' }, left, h('main', {}, stage, bar2), right), toast, takes)
 
@@ -179,5 +188,7 @@ export function mount(root: HTMLElement) {
     if (f[k]) { e.preventDefault(); f[k](); refresh() }
   })
   a.onChange = refresh; a.cine.onChange = refresh; void devices(); navigator.mediaDevices?.addEventListener?.('devicechange', () => void devices()); refs(); setTimeout(refs, 600); refresh()
+  let reopen: { mode?: Source; cam?: boolean } = {}; try { reopen = JSON.parse(sessionStorage.getItem('re.abrir') ?? '{}'); sessionStorage.removeItem('re.abrir') } catch { /* sin almacenamiento */ }
+  if (WIDE || reopen.mode) { a.setMode(reopen.mode ?? 'creator'); refresh() } if (reopen.cam) void openCam()
   return Object.assign(a, { ui: { refresh, gate, render, record } })
 }

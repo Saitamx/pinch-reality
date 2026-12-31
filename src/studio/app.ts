@@ -48,7 +48,7 @@ export class App {
   fps = 0; p95 = 0; latency = 0; private times: number[] = []; private lastRaf = 0; private lat: { t: number } | null = null
   private drag: Drag = null; private lastWarn = ''; private runT0 = performance.now(); mirrorWithTool = false
   constructor() {
-    this.canvas.width = W; this.canvas.height = H; this.canvas.tabIndex = 0; this.canvas.setAttribute('aria-label', 'Visor vertical de la toma')
+    this.canvas.width = W; this.canvas.height = H; this.canvas.tabIndex = 0; this.canvas.setAttribute('aria-label', W > H ? 'Visor horizontal de la toma' : 'Visor vertical de la toma')
     this.renderer = new Renderer(this.canvas); this.director = buildDemo(this.demo)
     this.live.onFrame = t => this.frame(t); this.live.onEnd = w => { this.warn(w); this.closeVision(); this.onChange() }
     this.canvas.addEventListener('pointerdown', e => this.down(e)); this.canvas.addEventListener('pointermove', e => this.moveTo(e)); addEventListener('pointerup', e => this.up(e as PointerEvent))
@@ -155,7 +155,7 @@ export class App {
   /** Nombre del filtro o país por un instante. No entra en la grabación. */
   private drawToast() {
     const k = (performance.now() - this.toast.at) / 1100; if (k >= 1 || this.rec.active) return; const c = ctx(this.canvas); c.save(); c.setTransform(this.canvas.width / W, 0, 0, this.canvas.height / H, 0, 0); c.globalAlpha = Math.min(1, (1 - k) * 3)
-    c.font = '700 62px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; const w = c.measureText(this.toast.text).width + 80; c.fillStyle = 'rgba(11,18,18,.78)'; c.beginPath(); c.roundRect(W / 2 - w / 2, 1560, w, 110, 55); c.fill(); c.fillStyle = '#D6FF4B'; c.fillText(this.toast.text, W / 2, 1617); c.restore()
+    c.font = '700 62px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; const w = c.measureText(this.toast.text).width + 80; c.fillStyle = 'rgba(11,18,18,.78)'; c.beginPath(); c.roundRect(W / 2 - w / 2, H - 360 * H / 1920, w, 110, 55); c.fill(); c.fillStyle = '#D6FF4B'; c.fillText(this.toast.text, W / 2, H - 360 * H / 1920 + 57); c.restore()
   }
   // ── Ventanas de video ─────────────────────────────────────
   readonly windows = new Windows()
@@ -439,7 +439,7 @@ export class App {
   private wheelT = 0
 
   // ── Grabación ─────────────────────────────────────────────
-  setQuality(w: number) { if (this.rec.active) return; this.canvas.width = w; this.canvas.height = w * 16 / 9; this.onChange() }
+  setQuality(w: number) { if (this.rec.active) return; const l = w * 16 / 9; this.canvas.width = W > H ? l : w; this.canvas.height = W > H ? w : l; this.onChange() }
   async record(): Promise<Clip | null> {
     if (this.cloak) { this.warn('Espera a que termine la captura del fondo.', 'info'); return null }
     if (this.rec.active) { this.rec.stop(); return null } if (this.countdown) { this.countdown = 0; this.onChange(); return null }

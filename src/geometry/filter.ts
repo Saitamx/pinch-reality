@@ -1,3 +1,4 @@
+import { W } from '../types.ts'
 import type { Hand } from '../types.ts'
 /** One Euro. Suaviza en reposo y casi no retrasa al mover. Tiempo en segundos. */
 class OneEuro {
@@ -38,7 +39,7 @@ export class HandIdentity {
       ;[left, right] = keep ? [a, b] : [b, a]
     } else if (hands.length === 1) {
       const a = hands[0]
-      if (L || R ? near(L, a) <= near(R, a) : cx(a) < 540) left = a; else right = a
+      if (L || R ? near(L, a) <= near(R, a) : cx(a) < W / 2) left = a; else right = a
     }
     const see = (h: Hand | null, p: Seen | null): Seen | null => !h ? p : {
       x: h[0].x, y: h[0].y, vx: p && dt > 0 ? (h[0].x - p.x) / dt : 0, vy: p && dt > 0 ? (h[0].y - p.y) / dt : 0,

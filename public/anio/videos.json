@@ -44,17 +44,6 @@
   "date": "1 January 2026"
  },
  {
-  "id": "berlin",
-  "name": "Berlín, Alemania",
-  "url": "anio/berlin.mp4",
-  "thumb": "anio/berlin.jpg",
-  "credit": "Lukas Beck · CC BY-SA 4.0",
-  "license": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:2022-2023_Silvester_Berlin_01.webm",
-  "title": "2022-2023 Silvester Berlin 01.webm",
-  "date": "2023-01-01"
- },
- {
   "id": "tiflis",
   "name": "Tiflis, Georgia",
   "url": "anio/tiflis.mp4",
@@ -64,5 +53,16 @@
   "source": "https://commons.wikimedia.org/wiki/File:2025-01-01_New_Year_fireworks_above_Saburtalo_(2).webm",
   "title": "2025-01-01 New Year fireworks above Saburtalo (2).webm",
   "date": "1 January 2025 00:02:35+04:00"
+ },
+ {
+  "id": "berlin",
+  "name": "Berlín, Alemania",
+  "url": "anio/berlin.mp4",
+  "thumb": "anio/berlin.jpg",
+  "credit": "Lukas Beck · CC BY-SA 4.0",
+  "license": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:2022-2023_Silvester_Berlin_01.webm",
+  "title": "2022-2023 Silvester Berlin 01.webm",
+  "date": "2023-01-01"
  }
 ]

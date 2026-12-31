@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { TiltDetector } from '../../src/scene/gestures.ts'
-import { Windows } from '../../src/render/windows.ts'
+import { Windows, shapeFrom } from '../../src/render/windows.ts'
 import type { Face, Hand, Quad } from '../../src/types.ts'
 const cara = (roll: number) => ({ roll }) as unknown as Face
 test('cada inclinación leve a la derecha avanza una vez, y se puede repetir', () => {
@@ -21,4 +21,21 @@ test('una pinza sobre la ventana la mueve y al abrir queda fija', () => {
   let t = 2; for (let k = 0; k < 6; k++, t += .066) v.observe(t, pinza(500, 850), null, true); expect(v.over?.held).toBe(true)
   for (let k = 1; k <= 6; k++, t += .066) v.observe(t, pinza(500 + k * 20, 850 - k * 30), null, true); const x = v.items[0].xf.x; expect(x).toBeGreaterThan(560)
   for (let k = 0; k < 8; k++, t += .066) v.observe(t, mano(620, 670, 1), null, true); expect(v.over?.held ?? false).toBe(false); expect(Math.abs(v.items[0].xf.x - x)).toBeLessThan(60)
+})
+test('la ventana conserva las cuatro esquinas exactas del cuadro', () => {
+  const c: Quad = [{ x: 210, y: 330 }, { x: 640, y: 270 }, { x: 700, y: 820 }, { x: 160, y: 760 }], { poly, xf } = shapeFrom(c)
+  poly.forEach((p, i) => { expect(p.x * Math.cos(xf.a) - p.y * Math.sin(xf.a) + xf.x).toBeCloseTo(c[i].x, 6); expect(p.x * Math.sin(xf.a) + p.y * Math.cos(xf.a) + xf.y).toBeCloseTo(c[i].y, 6) })
+})
+const abre = (x: number, y: number, r: number, k = 1): Hand => { // k = tamaño de la mano; r = separación índice y pulgar respecto de la palma
+  const h: Hand = Array.from({ length: 21 }, () => ({ x: x + 40 * k, y: y + 90 * k })); h[0] = { x, y: y + 230 * k }; h[5] = { x: x - 40 * k, y: y + 90 * k }; h[17] = { x: x + 60 * k, y: y + 90 * k }; h[9] = { x, y: y + 80 * k }
+  for (const i of [6, 10, 14, 18]) h[i] = { x: x + (i - 6) * 8 * k, y: y + 40 * k }; for (const i of [12, 16, 20]) h[i] = { x: x + (i - 6) * 8 * k, y: y + 60 * k }; h[8] = { x: x - 50 * r * k, y }; h[4] = { x: x + 50 * r * k, y: y + 10 * k }; return h
+}
+test('abrir poco suelta en el lugar, con mano grande o chica, y no se vuelve a pegar', () => {
+  for (const k of [1, .4]) {
+    const v = new Windows(); v.clips = [{ id: 'a', name: 'a', url: '' }]; v.add(q(300, 600), 0); let t = 2; const ver = (n: number, h: () => Hand) => { for (let i = 0; i < n; i++, t += .066) v.observe(t, h(), null, false) }
+    ver(5, () => abre(500, 800, .12, k)); expect(v.over?.held).toBe(true); let i = 0; ver(6, () => abre(500 + 15 * ++i, 800, .12, k)); const x = v.items[0].xf.x
+    let r = .12; ver(5, () => abre(590 + 12, 812, r += .07, k)); expect(v.over?.held ?? false).toBe(false); expect(Math.abs(v.items[0].xf.x - x)).toBeLessThan(20)
+    ver(12, () => abre(640, 850, .38, k)); expect(v.over?.held ?? false).toBe(false); expect(Math.abs(v.items[0].xf.x - x)).toBeLessThan(20) // dedos a medio abrir encima
+    ver(4, () => abre(640, 850, .75, k)); ver(4, () => abre(640, 850, .12, k)); expect(v.over?.held).toBe(true) // al abrir y volver a juntar sí la toma
+  }
 })

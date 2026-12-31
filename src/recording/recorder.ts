@@ -14,7 +14,7 @@ export class Recorder {
   check(canvas: HTMLCanvasElement) { const w = canvas.width; let k = this.known.get(w); if (!k) { k = (async () => { try { return typeof VideoEncoder !== 'undefined' && await canEncodeVideo('avc', { width: w, height: canvas.height, bitrate: w >= 1080 ? 18e6 : 10e6 }) } catch { return false } })(); this.known.set(w, k) } return k }
   async start(canvas: HTMLCanvasElement, audio: (MediaStreamTrack | null)[] = [], fps = 30, ready = () => {}, native = false): Promise<Clip> {
     if (this.active) throw new Error('Ya hay una grabación en curso.')
-    const sound = audio.filter((t): t is MediaStreamTrack => !!t), bitrate = canvas.width >= 1080 ? 18e6 : 10e6; this.fps = fps; this.frames = 0; this.starting = true; this.halt = false
+    const sound = audio.filter((t): t is MediaStreamTrack => !!t), bitrate = Math.min(canvas.width, canvas.height) >= 1080 ? 18e6 : 10e6; this.fps = fps; this.frames = 0; this.starting = true; this.halt = false
     const video = !native && await this.check(canvas)
     if (!video) { this.starting = false; ready(); return this.native(canvas, sound, fps, bitrate) }
     const [w, h] = [canvas.width, canvas.height], target = new BufferTarget(), out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target }), src = new CanvasSource(canvas, { codec: 'avc', hardwareAcceleration: await encoderKind(w, h, bitrate), bitrate, keyFrameInterval: 1, latencyMode: 'realtime' }); out.addVideoTrack(src, { frameRate: fps })

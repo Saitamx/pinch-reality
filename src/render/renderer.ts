@@ -143,9 +143,9 @@ export class Renderer {
     c.fillStyle = C.lime; for (const x of [70, 86]) { path(c, [{ x: x + 5, y: 156 }, { x: x + 13, y: 156 }, { x: x + 8, y: 186 }, { x, y: 186 }], true); c.fill() }
     text(c, 'ECQ / LABS', 120, 183, 30, C.ivory, 'left', 600, .06)
     const idx = Math.max(1, take.layers.filter(q => q.tLock <= t && q.tRemoved === null).length)
-    text(c, `OBJ ${String(framing && L ? idx + 1 : idx).padStart(2, '0')}`, 914, 183, 28, rgba(C.ivory, .86), 'right', 500)
+    text(c, `OBJ ${String(framing && L ? idx + 1 : idx).padStart(2, '0')}`, W - 166, 183, 28, rgba(C.ivory, .86), 'right', 500)
     const word = framing ? 'ENCUADRE' : phaseWord(L, t, moving); this.word(c, word, 70, 246)
-    if (p.tag) text(c, p.tag, 914, 240, 24, C.orange, 'right', 500)
+    if (p.tag) text(c, p.tag, W - 166, 240, 24, C.orange, 'right', 500)
     if (framing) this.framing(c, p, l, r)
     else if (L) this.locked(c, p, L, l, r, moving)
     c.restore()
@@ -220,7 +220,7 @@ export class Renderer {
     // Pulso único al aceptar.
     const pu = ramp(t, L.tLock - .02, L.tLock + .55); if (pu > 0 && pu < 1) { c.save(); c.globalAlpha *= 1 - pu; c.strokeStyle = C.lime; c.lineWidth = lerp(6, 1.5, pu); c.beginPath(); c.arc(seed.x, seed.y, lerp(26, 170, outCubic(pu)), 0, TAU); c.stroke(); this.reticle(c, seed, 20, 0, 1 - pu); c.restore() }
     if (moving) {
-      const b = mid(o[2], o[3]), s = `× ${xf.s.toFixed(2)}`; c.save(); c.shadowColor = 'rgba(0,8,8,.9)'; c.shadowBlur = 14; text(c, s, clamp(b.x, 160, 800), Math.min(b.y + 58, 1560), 34, C.lime, 'center'); c.restore()
+      const b = mid(o[2], o[3]), s = `× ${xf.s.toFixed(2)}`; c.save(); c.shadowColor = 'rgba(0,8,8,.9)'; c.shadowBlur = 14; text(c, s, clamp(b.x, 160, W - 280), Math.min(b.y + 58, H - (H > W ? 360 : 60)), 34, C.lime, 'center'); c.restore()
     }
     if (L.assets) {
       const waiting = L.gen?.status === 'pending', close = sk ? 1 - ease(ramp(t, sk.at + .75, sk.at + 1.3)) : waiting ? 1 : 1 - ease(ramp(t, L.tOpen + CH.sweep + .5, L.tOpen + CH.sweep + 1))
@@ -242,7 +242,7 @@ export class Renderer {
     for (const [w, a] of [[30, .1], [16, .18], [7, .34]]) { c.strokeStyle = rgba(col, a * (v.held ? 1.3 : b)); c.lineWidth = w; c.stroke() }
     c.globalCompositeOperation = 'source-over'; if (!v.held) c.setLineDash([22, 14]); c.lineDashOffset = -p.t * 60; c.strokeStyle = rgba(col, .95); c.lineWidth = v.held ? 5 : 3; c.stroke(); c.setLineDash([])
     if (v.text) {
-      const s = v.held ? 'LO TIENES' : 'JUNTA LOS DEDOS', top = Math.min(...q.map(o => o.y)), w = v.held ? 210 : 330, x = clamp((q[0].x + q[1].x + q[2].x + q[3].x) / 4, 40 + w / 2, 900 - w / 2), y = clamp(top - 26, 330, 1560)
+      const s = v.held ? 'LO TIENES' : 'JUNTA LOS DEDOS', top = Math.min(...q.map(o => o.y)), w = v.held ? 210 : 330, x = clamp((q[0].x + q[1].x + q[2].x + q[3].x) / 4, 40 + w / 2, W - 180 - w / 2), y = clamp(top - 26, H > W ? 330 : 120, H - (H > W ? 360 : 60))
       c.fillStyle = col; path(c, [{ x: x - w / 2, y: y - 38 }, { x: x + w / 2, y: y - 38 }, { x: x + w / 2 - 12, y: y + 12 }, { x: x - w / 2, y: y + 12 }], true); c.fill(); text(c, s, x - 4, y, 30, C.coal, 'center', 600, .04)
     }
     c.restore()

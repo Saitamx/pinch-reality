@@ -1,5 +1,8 @@
 /** Contratos compartidos. `W × H` es el espacio lógico de composición; todo el HUD se mide aquí. */
-export const W = 1080, H = 1920
+const saved = () => { try { return localStorage.getItem('re.formato') } catch { return null } }
+/** Formato elegido en Creator. Se decide al abrir: cambiarlo recarga la página. Demo y Cinematic son siempre verticales. */
+export const WIDE = saved() === 'h'
+export const W = WIDE ? 1920 : 1080, H = WIDE ? 1080 : 1920
 export type Pt = { x: number; y: number }
 /** Índice izquierdo de pantalla, índice derecho, pulgar derecho, pulgar izquierdo. */
 export type Quad = [Pt, Pt, Pt, Pt]

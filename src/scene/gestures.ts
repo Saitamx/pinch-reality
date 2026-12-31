@@ -20,8 +20,13 @@ export class FrameDetector {
 export const palm = (h: Hand) => Math.max(dist(h[5], h[17]), .55 * dist(h[0], h[9]), 1)
 export const pinchPoint = (h: Hand): Pt => mid(h[4], h[8])
 export const curled = (h: Hand) => [8, 12, 16, 20].every(i => dist(h[i], h[0]) < dist(h[i - 2], h[0]) * .98) && dist(h[4], h[9]) < palm(h) * .9
+/** Mano completa abierta: los cuatro dedos estirados y el pulgar aparte. Suelta siempre. */
+export const openHand = (h: Hand) => dist(h[4], h[8]) > palm(h) * .45 && [8, 12, 16, 20].every(i => dist(h[i], h[0]) > dist(h[i - 2], h[0]) * 1.12)
 export class PinchDetector {
-  on = false; private seen = -1; private off = NaN; private low = 1; private fist = false
+  on = false; private seen = -1; private off = NaN; private low = 1; private fist = false; private high = 0
+  private rest: { t: number; p: Pt } | null = null
+  /** Instante en que los dedos empezaron a abrirse. Lo movido desde ahí es el gesto de soltar, no un arrastre. */
+  opening = NaN
   /** `null` = mano perdida: conserva el estado, no interpreta la pérdida como soltar. */
   update(t: number, h: Hand | null, easy = false): { on: boolean; lost: boolean } {
     if (!h) return { on: this.on, lost: t - this.seen > T.hold }
@@ -30,11 +35,17 @@ export class PinchDetector {
     if (!easy) { this.off = NaN; this.on = this.on ? r < T.pinchOut : r < T.pinchIn; return { on: this.on, lost: false } }
     // Sobre un recorte basta acercar los dedos o cerrar la mano. Una lectura suelta con los dedos abiertos no lo deja caer.
     // Para soltar basta abrir un poco respecto de lo más cerrado que estuvo, sin tener que separar del todo los dedos.
-    const c = curled(h), near = this.on ? this.fist ? c : r < Math.min(T.easyOut, Math.max(T.easyIn, this.low + .24)) : r < T.easyIn || c
-    if (near) { if (!this.on) { this.fist = c && r >= T.easyIn; this.low = r } this.low = Math.min(this.low, r); this.on = true; this.off = NaN } else if (this.on) { if (Number.isNaN(this.off)) this.off = t; if (t - this.off >= T.drop) { this.on = false; this.off = NaN } }
+    // Medido contra la palma, así vale igual con la mano chica del gran angular.
+    const c = curled(h), wide = openHand(h), was = this.on, near = was ? !wide && (this.fist ? c : r < Math.min(.55, Math.max(.32, this.low + .16))) : r < T.easyIn || c
+    // Recién soltado no se vuelve a tomar solo: hay que abrir de verdad o alejar la mano, y dejar pasar un momento.
+    if (!was && this.rest) { this.high = Math.max(this.high, r); if (t - this.rest.t < .35 || !(this.high > .6 || wide || this.high - r > .2 || dist(pinchPoint(h), this.rest.p) > palm(h) * 1.4)) return { on: false, lost: false }; if (near || this.high > .6 || wide) this.rest = null }
+    if (was) { if (this.fist ? c : r < this.low + .07) this.opening = NaN; else if (Number.isNaN(this.opening)) this.opening = t }
+    if (near) { if (!this.on) { this.fist = c && r >= T.easyIn; this.low = r } this.low = Math.min(this.low, r); if (!was) this.opening = NaN; this.on = true; this.off = NaN } else if (this.on) { if (Number.isNaN(this.off)) this.off = t; if (t - this.off >= T.drop - 1e-6 || wide && t > this.off) { this.on = false; this.off = NaN; this.high = r; this.rest = { t, p: pinchPoint(h) } } }
     return { on: this.on, lost: false }
   }
-  reset() { this.on = false; this.off = NaN }
+  /** Suelta por orden de la otra mano, con la misma espera antes de volver a tomar. */
+  drop(t: number, p: Pt | null) { if (this.on && p) { this.high = 0; this.rest = { t, p } } this.on = false; this.off = NaN }
+  reset() { this.on = false; this.off = NaN; this.opening = NaN; this.rest = null }
 }
 export class FistDetector {
   private since = NaN; private fired = false

@@ -21,7 +21,7 @@ export const uid = (p: string) => `${p}-${(++n).toString(36)}${Math.random().toS
 
 /** Zona de la red: evita rostro, manos y objeto. Se decide al fijar y no cambia después. */
 export function placeGraph(avoid: { box: Box; weight: number }[]): GraphSpot {
-  const spots: GraphSpot[] = [
+  const spots: GraphSpot[] = W > H ? [{ x: 46, y: 590, w: 760, h: 436, compact: false }, { x: W - 806, y: 590, w: 760, h: 436, compact: false }, { x: 46, y: 850, w: 760, h: 176, compact: true }, { x: W - 806, y: 850, w: 760, h: 176, compact: true }] : [
     { x: 46, y: 1166, w: 890, h: 436, compact: false }, { x: 46, y: 236, w: 890, h: 436, compact: false },
     { x: 46, y: 1420, w: 890, h: 176, compact: true }, { x: 46, y: 236, w: 890, h: 176, compact: true },
   ]
@@ -87,7 +87,7 @@ export class Director {
     const busy = this.state === 'Recorte' || this.state === 'Corregir', framing = this.state === 'Buscar' || this.state === 'Armado'
     if (!this.handy || busy) { this.over = null; return busy ? null : { a: this.pl.update(t, left), b: this.pr.update(t, right) } }
     const held = this.state === 'Movimiento', la = left && this.reach(t, pinchPoint(left)), lb = right && this.reach(t, pinchPoint(right))
-    const a = this.pl.update(t, left, held || !!la && !framing), b = this.pr.update(t, right, held || !!lb && !framing)
+    const a = this.pl.update(t, left, held ? !this.gripKey || this.gripKey.includes('L') : !!la && !framing), b = this.pr.update(t, right, held ? !this.gripKey || this.gripKey.includes('R') : !!lb && !framing) // la otra mano solo se suma con una pinza clara
     if (held) return { a, b }
     const l = a.on && la || b.on && lb || null; this.over = la || lb ? { id: (l ?? la ?? lb)!.id, held: false } : null
     if (l && (this.state !== 'Copia' || l !== this.active)) {
@@ -151,6 +151,10 @@ export class Director {
     let key = (a.on && pa ? 'L' : '') + (b.on && pb ? 'R' : '')
     if (!this.gripKey && key.length === 1 && !near(key === 'L' ? pa : pb)) key = ''
     const pts = [key.includes('L') ? pa! : null, key.includes('R') ? pb! : null].filter((p): p is Pt => !!p)
+    // Si suelta una mano, se suelta todo, y queda donde estaba al empezar a abrir los dedos.
+    if (this.handy && this.gripKey && [...this.gripKey].some(k => !key.includes(k))) {
+      const o = this.gripKey.includes('L') && !a.on ? this.pl.opening : this.pr.opening, last = t - o < .6 && l.keys.filter(k => k.t < o).at(-1); if (last) l.keys.push({ t, xf: { ...last.xf } }); this.pl.drop(t, pa); this.pr.drop(t, pb); return this.release(t)
+    }
     if (key !== this.gripKey || key && !this.grip) {
       if (!key) return this.release(t)
       if (!this.gripKey) this.grab(t, l)

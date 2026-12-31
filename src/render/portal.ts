@@ -49,7 +49,7 @@ const GLSL: Record<FxId, string> = {
     float s = floor(uT*11.), y = floor(u.y/26.), k = step(.8,h(vec2(y,s)))*(h(vec2(y+3.,s))-.5)*.13, a = .007+.006*sin(uT*5.); vec2 r = q+vec2(k,0);
     c = vec3(V(r+vec2(a,0)).r, V(r).g, V(r-vec2(a,0)).b); c = (c-.5)*1.18+.52; c *= .84+.16*sin(u.y*1.55); c += (h(u+uT)-.5)*.07; c = mix(c, c.grb*vec3(.5,1.1,1.25), step(.955,h(vec2(y,s+7.))));`,
   pixel: `
-    vec2 g = vec2(26.), m = (floor(u/g)+.5)*g; c = V(m/vec2(1080.,1920.)); vec2 f = abs(fract(u/g)-.5); c = floor(c*6.+.5)/6.; c = mix(vec3(L(c)),c,1.35)*(1.-smoothstep(.42,.5,max(f.x,f.y))*.45);`,
+    vec2 g = vec2(26.), m = (floor(u/g)+.5)*g; c = V(m/vec2(${W}.,${H}.)); vec2 f = abs(fract(u/g)-.5); c = floor(c*6.+.5)/6.; c = mix(vec3(L(c)),c,1.35)*(1.-smoothstep(.42,.5,max(f.x,f.y))*.45);`,
   vapor: `
     float x = smoothstep(.03,.95,l); vec3 A = mix(vec3(.13,.04,.34), vec3(.93,.29,.67), smoothstep(0.,.5,x)); c = mix(A, vec3(1.,.77,.55), smoothstep(.45,.85,x)); c = mix(c, vec3(.62,.96,.98), smoothstep(.82,1.,x));
     c = mix(c, c*mix(vec3(1.12,.9,.86), vec3(.78,.98,1.2), q.y), .7); c *= .93+.07*sin(u.y*.9+uT*3.);`,
@@ -59,7 +59,7 @@ const GLSL: Record<FxId, string> = {
   noir: `
     float x = smoothstep(.1,.86,l); x = pow(x,1.3); x += (h(u+floor(uT*24.))-.5)*.13; x *= 1.-.22*step(.985,h(vec2(floor(u.x/3.),floor(uT*7.)))); c = vec3(x)*vec3(1.,.985,.95);`,
   matrix: `
-    vec2 g = vec2(12.,17.), k = floor(u/g), f = fract(u/g); vec3 m = V((k+.5)*g/vec2(1080.,1920.)); float x = smoothstep(.1,.92,L(m)), sp = 2.+5.*h(vec2(k.x,3.)), r = fract(k.y/38.-uT*sp*.11+h(vec2(k.x,9.)));
+    vec2 g = vec2(12.,17.), k = floor(u/g), f = fract(u/g); vec3 m = V((k+.5)*g/vec2(${W}.,${H}.)); float x = smoothstep(.1,.92,L(m)), sp = 2.+5.*h(vec2(k.x,3.)), r = fract(k.y/38.-uT*sp*.11+h(vec2(k.x,9.)));
     float ch = floor(uT*(2.+6.*h(k))); vec2 z = floor(f*vec2(5.,7.)); float on = step(.46,h(z+k*7.3+ch*1.7))*step(.5,z.x+.5)*step(z.x,3.5)*step(.5,z.y+.5)*step(z.y,5.5);   // glifos de 4 × 6 puntos que cambian solos
     float tail = pow(1.-r,3.); c = vec3(.0,.03,.015)+vec3(.02,.34,.13)*pow(x,1.4) + on*(vec3(.12,1.,.36)*(x*x*.8+tail*.35*x+.03) + vec3(.8,1.,.85)*step(.97,1.-r)*(.12+x*.6));`,
   solar: `
@@ -78,7 +78,7 @@ const GLSL: Record<FxId, string> = {
     float p1 = smoothstep(.25,.75,.5+.5*sin((u.x+u.y)*.62+j)), p2 = smoothstep(.25,.75,.5+.5*sin((u.x-u.y)*.62+j)); float x = 1.-w*.92; x *= 1.-(1.-p1)*smoothstep(.62,.38,l)*.55; x *= 1.-(1.-p2)*smoothstep(.36,.14,l)*.6;
     c = mix(vec3(.1,.11,.16), vec3(.97,.95,.89), x) - (h(floor(u/2.))-.5)*.05;`,
   caleido: `
-    vec2 m = uC, r = (q-m)*vec2(1080.,1920.); float a = atan(r.y,r.x)+uT*.22, R = length(r), k = 6.2832/8.; a = abs(mod(a,k)-k*.5); a += .35; vec2 z = m+vec2(cos(a),sin(a))*R/vec2(1080.,1920.); c = V(1.-abs(1.-abs(mod(z,2.))));
+    vec2 m = uC, r = (q-m)*vec2(${W}.,${H}.); float a = atan(r.y,r.x)+uT*.22, R = length(r), k = 6.2832/8.; a = abs(mod(a,k)-k*.5); a += .35; vec2 z = m+vec2(cos(a),sin(a))*R/vec2(${W}.,${H}.); c = V(1.-abs(1.-abs(mod(z,2.))));
     c = mix(vec3(L(c)), c, 1.5)*1.05; c += .12*hue(R*.0016-uT*.12);`,
   borroso: `
     vec3 a = vec3(0.); float W = 0.; for(int i=0;i<40;i++){ float k = float(i), r = sqrt(k/40.)*46., g = k*2.39996; vec3 z = V(q+vec2(cos(g),sin(g))*r*e); float b = .25+pow(L(z),4.)*2.; a += z*b; W += b; } c = a/W; c = mix(c, vec3(.92,.97,1.), .1) + (h(u)-.5)*.02;`,
@@ -93,7 +93,7 @@ float L(vec3 c){ return dot(c, vec3(.299,.587,.114)); }
 vec3 V(vec2 q){ return texture(uV, clamp(q, 0., 1.)).rgb; }
 vec3 hue(float a){ return .5+.5*cos(6.2832*(a+vec3(0.,.33,.67))); }
 void main(){
-  vec2 q = vec2(gl_FragCoord.x, uS.y-gl_FragCoord.y)/uS, u = q*vec2(1080.,1920.), e = vec2(1./1080.,1./1920.); vec3 v = V(q), c; float l = L(v);
+  vec2 q = vec2(gl_FragCoord.x, uS.y-gl_FragCoord.y)/uS, u = q*vec2(${W}.,${H}.), e = vec2(1./${W}.,1./${H}.); vec3 v = V(q), c; float l = L(v);
   ${body}
   o = vec4(clamp(c,0.,1.)*uA, uA);
 }`
