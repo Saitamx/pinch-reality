@@ -39,7 +39,7 @@ Con cámara real el guiño no capturaba. Adelantar el recorte ocupaba la gráfic
 
 ## Pruebas
 
-- `npm test`: 70 de 70.
+- `npm test`: 71 de 71.
 - `npm run test:e2e`: 25 de 25 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
 - `npm run build`: correcto.
 

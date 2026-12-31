@@ -49,6 +49,8 @@ Con las manos: índices y pulgares forman el marco, un guiño confirma, una pinz
 
 En Creator y Live, el marco de tus dedos transforma en vivo lo que encierra, también tu cara. Hay 18 filtros en el panel izquierdo; la tecla E pasa al siguiente. Si estiras además el medio, el anular o el meñique de ambas manos aparece otra banda, con el filtro que sigue en la lista. «Otro filtro al volver las manos» cambia el filtro cada vez que las retiras y regresas.
 
+Las esquinas siguen tus yemas en cualquier giro. Si giras las manos en sentidos opuestos, los lados se cruzan y el filtro queda en ambas partes. Para capturar un objeto hay que volver a un cuadro sin cruces.
+
 El filtro se graba en la toma y desaparece al capturar, para dejar limpio el objeto. El recorte siempre usa la imagen original.
 
 El panel «Toma» muestra si se ven tus manos, tu rostro y el marco, y cuánto se cierra cada ojo. Si guiñas y no captura, ahí se ve qué falta.

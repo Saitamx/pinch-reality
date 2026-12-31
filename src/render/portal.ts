@@ -1,5 +1,5 @@
 import { H, W, type Hand, type Pt, type Quad } from '../types.ts'
-import { clamp, dist, ease } from '../geometry/quad.ts'
+import { clamp, dist, ease, pieces } from '../geometry/quad.ts'
 import { glow, make, path, rgba, type Ctx } from './canvas.ts'
 /** Efectos en vivo dentro del marco de los dedos. La idea viene de Finger Quad y Noise Portal; el código es propio. */
 export type FxId = 'cyber' | 'negativo' | 'tono' | 'aceite' | 'termico' | 'comic' | 'glitch' | 'pixel' | 'vapor' | 'rayosx' | 'noir' | 'matrix' | 'solar' | 'caricatura' | 'vangogh' | 'lapiz' | 'caleido' | 'borroso'
@@ -128,7 +128,7 @@ export class Portal {
     this.held.forEach((q, i) => {
       const r = this.use(FX[(i0 + i) % FX.length].id); if (!r) return
       g.uniform2f(r.u.uS, w, h); g.uniform1f(r.u.uT, t % 600); g.uniform1f(r.u.uA, ease(this.a)); g.uniform2f(r.u.uC, (q[0].x + q[1].x + q[2].x + q[3].x) / 4 / W, (q[0].y + q[1].y + q[2].y + q[3].y) / 4 / H)
-      g.bufferData(g.ARRAY_BUFFER, new Float32Array([q[0], q[1], q[2], q[0], q[2], q[3]].flatMap(p => [p.x / W, p.y / H])), g.DYNAMIC_DRAW); g.drawArrays(g.TRIANGLES, 0, 6)
+      g.bufferData(g.ARRAY_BUFFER, new Float32Array(pieces(q).tris.flat().flatMap(p => [p.x / W, p.y / H])), g.DYNAMIC_DRAW); g.drawArrays(g.TRIANGLES, 0, 6)
     })
     c.drawImage(this.cv, 0, 0, W, H)
   }
@@ -143,9 +143,12 @@ export class Portal {
     q.forEach((p, k) => { const b = at(p, q[(k + 3) % 4], len), n = at(p, q[(k + 1) % 4], len); path(c, [b, p, n]); c.strokeStyle = k === 0 || k === 3 ? CY : MG; c.lineWidth = i ? 6 : 10; c.stroke(); c.strokeStyle = '#ffffff'; c.lineWidth = 2; c.stroke() })
     const per = q.map((p, k) => dist(p, q[(k + 1) % 4])), all = per.reduce((x, y) => x + y, 0); c.globalCompositeOperation = 'lighter'
     for (const o of [0, .5]) for (let n = 0; n < 9; n++) { let d = (((t * .34 + o - n * .006) % 1) + 1) % 1 * all, k = 0; while (k < 3 && d > per[k]) d -= per[k++]; const u = d / Math.max(1, per[k]), p = q[k], z = q[(k + 1) % 4]; glow(c, p.x + (z.x - p.x) * u, p.y + (z.y - p.y) * u, 20 - n * 1.5, 20 - n * 1.5, o ? MG : CY, .8 * (1 - n / 9)) }
+    const X = pieces(q).x; if (X) { const b = .8 + .2 * Math.sin(t * 9); glow(c, X.x, X.y, 70, 70, MG, .55 * b); glow(c, X.x, X.y, 34, 34, CY, .9 * b); glow(c, X.x, X.y, 11, 11, '#ffffff', 1) }   // el nudo donde el cuadro se divide
     c.globalCompositeOperation = 'source-over'
-    if (!i && dist(q[2], q[3]) > 230) {
-      const an = Math.atan2(q[2].y - q[3].y, q[2].x - q[3].x); c.translate(q[3].x, q[3].y); c.rotate(an); const s = name.toUpperCase(); c.font = '600 22px "IBM Plex Mono", monospace'; c.textAlign = 'left'; const w = c.measureText(s).width + 28, x = Math.min(len + 14, 92)
+    // La etiqueta sigue el borde inferior. Con el cuadro girado baja a la esquina izquierda y queda horizontal.
+    const low = X ? (q[0].y > q[3].y ? q[0] : q[3]) : q[3], an = X ? 0 : Math.atan2(q[2].y - q[3].y, q[2].x - q[3].x)
+    if (!i && dist(q[2], q[3]) > 230 && Math.abs(an) < 1.2) {
+      c.translate(low.x, low.y); c.rotate(an); const s = name.toUpperCase(); c.font = '600 22px "IBM Plex Mono", monospace'; c.textAlign = 'left'; const w = c.measureText(s).width + 28, x = Math.min(len + 14, 92)
       path(c, [{ x, y: 14 }, { x: x + w, y: 14 }, { x: x + w - 10, y: 46 }, { x, y: 46 }], true); c.fillStyle = CY; c.fill(); c.fillStyle = '#05080f'; c.fillText(s, x + 11, 38)
       for (let n = 0; n < 7; n++) { c.fillStyle = rgba(MG, .35 + .65 * Math.abs(Math.sin(t * 3 + n * .8))); c.fillRect(x + w + 10 + n * 11, 24, 5, 14) }
     }

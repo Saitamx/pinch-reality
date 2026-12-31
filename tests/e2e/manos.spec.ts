@@ -13,6 +13,13 @@ test('guiño captura y el filtro cambia lo que hay dentro del marco', async ({ p
   const color = () => page.evaluate(() => { const c = window.studio.canvas, k = c.width / 1080, o = new OffscreenCanvas(1, 1).getContext('2d')!; o.drawImage(c, 250 * k, 620 * k, 300 * k, 300 * k, 0, 0, 1, 1); return [...o.getImageData(0, 0, 1, 1).data].slice(0, 3) })
   await page.getByRole('button', { name: 'Sin efecto' }).click(); await page.waitForTimeout(400); const base = await color()
   for (const f of ['Negativo', 'Térmico']) { await page.getByRole('button', { name: f, exact: true }).click(); await page.waitForTimeout(400); const v = await color(); expect(Math.max(...v.map((x, i) => Math.abs(x - base[i])))).toBeGreaterThan(40) }
+  // Girar una mano cruza los lados. El cuadro sigue ahí, también si la otra se pierde un momento.
+  const giro = await page.evaluate(async () => {
+    const n = window.studio.pump.norm, f = n.hands, P = window.studio.portal as any; let min = 1; const t0 = performance.now()
+    n.hands = (r: any, t: number) => { const o = f.call(n, r, t), k = Math.min(1, (performance.now() - t0) / 900) * Math.PI, h = o.right!; h[8] = { x: 640 + Math.sin(k) * 120, y: 800 - Math.cos(k) * 240 }; h[4] = { x: 640 - Math.sin(k) * 120, y: 800 + Math.cos(k) * 240 }; const el = performance.now() - t0; return { left: el > 400 && el < 650 ? null : o.left, right: h } }
+    while (performance.now() - t0 < 1800) { await new Promise(r => requestAnimationFrame(r)); min = Math.min(min, P.a) } const q = P.held[0]; n.hands = f; return { min, cruzado: q[1].y > q[2].y }
+  })
+  expect(giro).toEqual({ min: 1, cruzado: true }); await expect.poll(() => page.evaluate(() => window.studio.director.state)).toBe('Armado')
   const malos = await page.evaluate(() => { const p = window.studio.portal as any; return ['cyber', 'negativo', 'tono', 'aceite', 'termico', 'comic', 'glitch', 'pixel', 'vapor', 'rayosx', 'noir', 'matrix', 'solar', 'caricatura', 'vangogh', 'lapiz', 'caleido', 'borroso'].filter(f => !p.use(f)) }); expect(malos).toEqual([])
   await page.evaluate(() => { (window as any).ojo = [.62, .3] }); await page.waitForTimeout(320); await page.evaluate(() => { (window as any).ojo = [.1, .1] })
   await expect.poll(() => page.evaluate(() => window.studio.director.take.layers.length), { timeout: 3000 }).toBe(1)

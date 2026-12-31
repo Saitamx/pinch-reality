@@ -15,6 +15,18 @@ function crosses(a: Pt, b: Pt, c: Pt, d: Pt) {
   const o = (p: Pt, q: Pt, r: Pt) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x))
   return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b)
 }
+const meet = (a: Pt, b: Pt, c: Pt, d: Pt): Pt => {
+  const rx = b.x - a.x, ry = b.y - a.y, sx = d.x - c.x, sy = d.y - c.y, k = rx * sy - ry * sx, u = k ? ((c.x - a.x) * sy - (c.y - a.y) * sx) / k : .5
+  return { x: a.x + rx * u, y: a.y + ry * u }
+}
+/** Triángulos que cubren un cuadro en cualquier pose. Si dos lados se cruzan, `x` es el cruce y quedan dos triángulos en moño. */
+export function pieces([a, b, c, d]: Quad): { tris: [Pt, Pt, Pt][]; x: Pt | null } {
+  if (crosses(a, b, c, d)) { const x = meet(a, b, c, d); return { tris: [[a, x, d], [b, c, x]], x } }
+  if (crosses(b, c, d, a)) { const x = meet(b, c, d, a); return { tris: [[a, b, x], [c, d, x]], x } }
+  // Con un vértice hundido, la diagonal tiene que salir de él.
+  const side = (p: Pt, q: Pt, r: Pt) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)
+  return { tris: side(a, c, b) * side(a, c, d) <= 0 ? [[a, b, c], [a, c, d]] : [[b, c, d], [b, d, a]], x: null }
+}
 /** Sin lados cruzados, índices arriba y área mayor al 2 % del cuadro. */
 export function validQuad([a, b, c, d]: Quad, frameArea: number, min = .02) {
   if (crosses(a, b, c, d) || crosses(b, c, d, a)) return false

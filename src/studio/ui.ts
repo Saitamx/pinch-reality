@@ -12,6 +12,7 @@ import { renderWav } from '../audio/foley.ts'
 import { exportScene, importScene } from './library.ts'
 import { VoiceGate } from '../voice/commands.ts'
 import { RealtimeVoice } from '../voice/realtime.ts'
+import { pieces } from '../geometry/quad.ts'
 import { FX } from '../render/portal.ts'
 import type { Rot } from '../geometry/project.ts'
 import type { ConfirmMode } from '../scene/gestures.ts'
@@ -83,7 +84,7 @@ export function mount(root: HTMLElement) {
     const d = a.director, o = d.take.track.obs.at(-1), c = d.confirmed, wink = d.confirm.mode === 'wink', g = wink ? 'guiño' : 'gesto'
     if (a.visionState === 'cargando') return 'Cargando la detección de manos y rostro. Tarda unos segundos.'
     if (c && !c.used && a.now() - c.t < 3) return st === 'Buscar' ? `Vi tu ${g}, pero falta el marco de manos.` : `Vi tu ${g}. Ya hay un objeto capturado: pulsa X para repetir o N para otro.`
-    if (st === 'Buscar' && !d.manual) { if (!o?.left && !o?.right) return 'No veo tus manos. Aléjate un poco y muéstralas completas.'; if (!o.left || !o.right) return 'Veo una sola mano. Muestra las dos separadas.'; return 'Veo tus manos. Abre índices y pulgares hasta formar un rectángulo.' }
+    if (st === 'Buscar' && !d.manual) { if (!o?.left && !o?.right) return 'No veo tus manos. Aléjate un poco y muéstralas completas.'; if (!o.left || !o.right) return 'Veo una sola mano. Muestra las dos separadas.'; if (pieces([o.left[8], o.right[8], o.right[4], o.left[4]]).x) return 'Cuadro girado en dos triángulos. Endereza las manos para capturar.'; return 'Veo tus manos. Abre índices y pulgares hasta formar un rectángulo.' }
     if (st === 'Armado' && !o?.face) return 'El marco está listo, pero no veo tu rostro. Despéjalo o pulsa Espacio.'
     return st === 'Armado' && !wink ? 'El marco está listo. Haz el gesto o pulsa Espacio.' : HINT[st][0]
   }

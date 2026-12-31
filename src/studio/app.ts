@@ -1,9 +1,9 @@
-import { H, STYLES, W, type Face, type Quad, type Source, type StyleId, type XF } from '../types.ts'
+import { H, STYLES, W, type Face, type Hand, type Quad, type Source, type StyleId, type XF } from '../types.ts'
 import { pointerToComp, orientedSize, project, unproject, type Rot, type View } from '../geometry/project.ts'
-import { bounds, centroid, clamp, dist, validQuad, type Box } from '../geometry/quad.ts'
+import { bounds, centroid, clamp, dist, type Box } from '../geometry/quad.ts'
 import { grip, manipulate, type Grip } from '../geometry/transform.ts'
 import { Director, uid, type Request } from '../scene/director.ts'
-import { calibrate, validateCalib, type ConfirmMode } from '../scene/gestures.ts'
+import { calibrate, palm, validateCalib, type ConfirmMode } from '../scene/gestures.ts'
 import { Track, xfAt, type Bmp, type LayerTake, type Styled } from '../scene/take.ts'
 import { Renderer, type Paint } from '../render/renderer.ts'
 import { ctx, make } from '../render/canvas.ts'
@@ -92,10 +92,14 @@ export class App {
     if (d.state !== 'Buscar' && d.state !== 'Armado') return []
     const both = !!d.take.track.hand('left', t) && !!d.take.track.hand('right', t)
     if (both) { if (this.fxShuffle && this.fxGone > 0 && t - this.fxGone > .4) this.nextFx(true); this.fxGone = -1 } else if (this.fxGone < 0 || t < this.fxGone) this.fxGone = t
-    const l = d.take.track.hand('left', t), r = d.take.track.hand('right', t)
-    if (l && r) return this.portal.bands.update(l.h, r.h).filter(q => validQuad(q, W * H, .002))
+    // El cuadro acompaña cualquier giro: solo se cierra al retirar las manos o al pellizcar con ambas.
+    const s = this.seenHands, l = d.take.track.hand('left', t)?.h, r = d.take.track.hand('right', t)?.h; if (t < s.lt || t < s.rt) { s.l = s.r = null; s.lt = s.rt = -9 }
+    if (l) { s.l = l; s.lt = t } if (r) { s.r = r; s.rt = t }
+    // De canto, una mano se pierde un momento: su última pose espera mientras la otra siga a la vista.
+    if ((l || r) && s.l && s.r && t - s.lt < .6 && t - s.rt < .6) { const pinched = (h: Hand) => dist(h[4], h[8]) < .3 * palm(h); return pinched(s.l) && pinched(s.r) ? [] : this.portal.bands.update(s.l, s.r) }
     this.portal.bands.reset(); return d.manual ? [d.manual] : []
   }
+  private seenHands: { l: Hand | null; r: Hand | null; lt: number; rt: number } = { l: null, r: null, lt: -9, rt: -9 }
   /** Como en Finger Quad: cada vez que las manos vuelven, aparece otro filtro. */
   fxShuffle = false; private fxGone = -1
   nextFx(skipNone = false) { if (skipNone) { this.handFx = FX[(FX.findIndex(f => f.id === this.handFx) + 1) % FX.length].id; return this.onChange() } const i = FX.findIndex(f => f.id === this.handFx); this.handFx = i === FX.length - 1 ? 'no' : FX[i + 1].id; this.onChange() }
