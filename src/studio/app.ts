@@ -74,7 +74,7 @@ export class App {
     if (!this.scripted && this.mode !== 'cinematic' && !this.hands) { const t = this.now(); this.director.observe({ t, left: null, right: null, face: null }) }
     if (this.pendingStyle) this.flushStyle()
     if (this.mode === 'cinematic') { this.cine.advance(dt); if (this.cine.busy) return }
-    this.draw()
+    if (this.rec.due) this.draw()
   }
   draw() {
     const t0 = performance.now(), t = this.shown(), d = this.current(); if (!d) return this.blank()
@@ -405,7 +405,7 @@ export class App {
     this.countdown = 0; if (this.scripted) this.draw()
     try {
       const audio = [this.recordAudio ? this.foley.track() : null, this.mic?.getAudioTracks()[0]?.clone() ?? null], mix = audio.filter(Boolean).length > 1 ? this.mixTracks(audio as MediaStreamTrack[]) : audio.find(Boolean) ?? null
-      const p = this.rec.start(this.canvas, [mix], 30, () => { if (this.scripted) { this.demoT = 0; this.playing = true } }); this.onChange(); const c = await p; audio.forEach(a => a?.stop()); this.onChange(); return c
+      const p = this.rec.start(this.canvas, [mix], 30, () => { if (this.scripted) { this.demoT = 0; this.playing = true } }); this.onChange(); const c = await p, kept = this.rec.frames / Math.max(1, c.seconds * this.rec.fps); audio.forEach(a => a?.stop()); if (this.rec.frames && kept < .9) this.warn(`La toma perdió ${Math.round((1 - kept) * 100)} % de los cuadros: la gráfica estaba ocupada. Cierra OBS u otras ventanas con video, o graba a 720.`); this.onChange(); return c
     } catch (e) { this.warn((e as Error).message); this.playing = false; return null }
   }
   private mixTracks(t: MediaStreamTrack[]) { const c = new AudioContext(), o = c.createMediaStreamDestination(); t.forEach(k => c.createMediaStreamSource(new MediaStream([k])).connect(o)); return o.stream.getAudioTracks()[0] }

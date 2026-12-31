@@ -45,10 +45,14 @@ En vivo, el agarre acepta una pinza imperfecta o la mano cerrada, con 120 px de 
 
 Probada con un clip donde la escena está vacía, luego entra una persona y cambia la luz. El fondo calza y la cara desaparece dentro del cuadro. Falta con la cámara real, donde cualquier movimiento del equipo se nota.
 
+## Cuadros perdidos al grabar
+
+Las pruebas de grabación fallaron de forma intermitente: entre 157 y 206 cuadros de 360 en las tomas malas, 349 y 359 con la gráfica libre. La aplicación usaba por sí sola entre 60 y 74 % de la gráfica integrada, y otra ventana con cámara y efectos le quitaba el margen. Ahora, mientras graba, pinta 30 veces por segundo en lugar de 60. Si una toma pierde más del 10 % de los cuadros, la aplicación lo avisa. Con OBS, GoPro Webcam y otra ventana de Chrome abiertos (cerca de 65 % de la gráfica) las pruebas de grabación siguen fallando; para una toma final hay que cerrarlos.
+
 ## Pruebas
 
 - `npm test`: 79 de 79.
-- `npm run test:e2e`: 26 de 26 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
+- `npm run test:e2e`: 27 de 27 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
 - `npm run build`: correcto.
 
 ## Evidencias

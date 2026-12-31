@@ -34,6 +34,8 @@ export function mount(root: HTMLElement) {
   const demoKind = seg<DemoKind>('Escena de prueba', [['planta', 'Guion'], ['derecha', 'Lado opuesto'], ['tres', 'Tres objetos']], () => a.kind, v => a.setDemo(v))
   const demoSec = sec('Escena de prueba', demoKind, h('p', { class: 'note', id: 'demoNote' }))
   const cam = h('select', { 'aria-label': 'Cámara' }), start = btn('Iniciar cámara', () => { a.live.stream ? (a.stopLive(), refresh()) : void a.startCamera(cam.value || undefined).then(devices) }, { class: 'b pri' }), info = h('p', { class: 'note mono' })
+  // Con la cámara encendida, elegir otra en la lista la cambia al instante.
+  cam.onchange = () => { if (a.live.stream) void a.startCamera(cam.value || undefined).then(devices) }
   const rot = h('select', { onchange: () => a.setView({ rot: +rot.value as Rot }) }, ...[0, 90, 180, 270].map(r => h('option', { value: String(r) }, r + '°'))), mir = h('input', { type: 'checkbox', onchange: () => a.setView({ mirror: mir.checked }) })
   const fx = h('input', { type: 'range', min: '0', max: '1', step: '.01', onchange: () => a.setView({ fx: +fx.value }) }), conf = h('select', { onchange: () => a.setConfirm(conf.value as ConfirmMode) }, h('option', { value: 'wink' }, 'Guiño'), h('option', { value: 'nod' }, 'Asentir'), h('option', { value: 'mouth' }, 'Boca abierta')), cal = btn('Calibrar rostro', () => a.calibrate())
   const camSec = sec('Fuente', cam, h('div', { class: 'row' }, start, btn('Abrir clip', async () => { const f = await pickFile('video/*'); if (f) await a.openClip(f) })), info, field('Giro', rot), field('Espejo', mir), field('Centro horizontal', fx), field('Confirmar con', conf), cal)

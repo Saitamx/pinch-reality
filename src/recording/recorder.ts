@@ -22,6 +22,8 @@ export class Recorder {
     try { src.close(); await out.finalize() } catch (e) { await out.cancel().catch(() => {}); throw new Error('La grabación se detuvo: ' + (e as Error).message) }
     if (!target.buffer || !this.frames) throw new Error('La grabación quedó vacía.'); return this.keep(new Blob([target.buffer], { type: 'video/mp4' }), 'video/mp4', seconds, w, h)
   }
+  /** ¿Toca un cuadro nuevo? Al grabar se pinta solo lo que se guarda: deja libre media gráfica para la cámara y el códec. */
+  get due() { const l = this.live; return !l || Math.floor((performance.now() - this.t0) / 1000 * this.fps + .001) > l.last }
   /** Se llama después de pintar. Cada cuadro queda en su casilla de tiempo; si el codificador se atrasa, se omite uno. */
   frame() {
     const l = this.live; if (!l) return; const i = Math.floor((performance.now() - this.t0) / 1000 * this.fps + .001); if (i <= l.last || l.pending > 5) return
