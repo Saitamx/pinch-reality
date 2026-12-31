@@ -131,7 +131,7 @@ export function mount(root: HTMLElement) {
   }
   setInterval(() => {
     refresh(); const s = a.scripted ? a.demoT : a.cine.t, D = a.scripted ? DUR : a.cine.duration; scrub.max = String(D || 1); if (document.activeElement !== scrub || a.playing || a.cine.playing) scrub.value = String(s); put(out, `${s.toFixed(2)} / ${D.toFixed(1)} s`); put(play, a.playing || a.cine.playing && a.mode === 'cinematic' ? 'Pausar' : 'Reproducir')
-    put(fps, a.rec.active ? `● ${a.rec.seconds.toFixed(1)} s` : `${a.fps.toFixed(0)} fps`)
+    put(fps, a.rec.active ? `● ${a.rec.seconds.toFixed(1)} s` : a.videoFps ? `video ${a.videoFps.toFixed(0)} fps` : `${a.fps.toFixed(0)} fps`)
     if (techSec.open) { const P = a.pump, r = a.resources(), L = a.current()?.active, xf = L && xfAt(L, a.now()); tech.replaceChildren(...Object.entries({ 'Cuadros por segundo': a.fps.toFixed(1), 'Entre cuadros, p95': a.p95.toFixed(0) + ' ms', 'Gesto a imagen': a.latency ? a.latency.toFixed(0) + ' ms' : 'sin medir', Manos: P?.hand.ready ? `${P.stats.hand.toFixed(0)} ms · ${P.hand.delegate}` : 'apagado', Rostro: P?.face.ready ? `${P.stats.face.toFixed(0)} ms · ${P.face.delegate}` : 'apagado', Recorte: a.seg?.ready ? 'modelo local' : a.mode === 'demo' ? 'simulado' : 'sin modelo', Material: L?.skins.at(-1) ? ORIGIN[L.skins.at(-1)!.styled.origin] : 'ninguno', Transformación: xf ? `${xf.s.toFixed(2)}× · ${(xf.a * 57.3).toFixed(0)}°` : 'ninguna', 'Ediciones enviadas': a.edits.calls, Recursos: `${r.textures} texturas · ${r.ring} cuadros · ${r.tracks} pistas` }).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])) }
   }, 120)
   // ── Grabación y exportación ──

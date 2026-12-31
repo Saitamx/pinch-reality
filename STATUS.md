@@ -45,6 +45,10 @@ En vivo, el agarre acepta una pinza imperfecta o la mano cerrada, con 120 px de 
 
 Probada con un clip donde la escena está vacía, luego entra una persona y cambia la luz. El fondo calza y la cara desaparece dentro del cuadro. Falta con la cámara real, donde cualquier movimiento del equipo se nota.
 
+## Fluidez del video en vivo
+
+El visor mostraba solo los cuadros con detección de manos terminada. Medido con un clip 1920 × 1080 a 30 y el equipo con batería: 12 cuadros por segundo en pantalla y pausas de 118 ms. Ahora `src/scene/playhead.ts` mantiene un retardo constante (hasta 170 ms) e interpola las manos: 28 a 29 cuadros por segundo. Falta confirmarlo con la GoPro real.
+
 ## Cuadros perdidos al grabar
 
 Las pruebas de grabación fallaron de forma intermitente: entre 157 y 206 cuadros de 360 en las tomas malas, 349 y 359 con la gráfica libre. La aplicación usaba por sí sola entre 60 y 74 % de la gráfica integrada, y otra ventana con cámara y efectos le quitaba el margen. Ahora, mientras graba, pinta 30 veces por segundo en lugar de 60. Si una toma pierde más del 10 % de los cuadros, la aplicación lo avisa. Con OBS, GoPro Webcam y otra ventana de Chrome abiertos (cerca de 65 % de la gráfica) las pruebas de grabación siguen fallando; para una toma final hay que cerrarlos.

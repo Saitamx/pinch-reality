@@ -46,7 +46,7 @@ export class LiveSource {
         this.lastTime = v.currentTime; const t = this.now(); this.busy = true
         createImageBitmap(v).then(bmp => {
           if (token !== this.token) return bmp.close()
-          this.ring.push({ t, bmp }); while (this.ring.length > 7) this.ring.shift()!.bmp.close()
+          this.ring.push({ t, bmp }); while (this.ring.length > 8) this.ring.shift()!.bmp.close()
           this.onFrame(t)
         }).catch(() => {}).finally(() => { this.busy = false })
       }

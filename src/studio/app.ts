@@ -1,3 +1,4 @@
+import { Playhead } from '../scene/playhead.ts'
 import { H, STYLES, W, type Face, type Hand, type Quad, type Source, type StyleId, type XF } from '../types.ts'
 import { drawCover, pointerToComp, orientedSize, project, unproject, type Rot, type View } from '../geometry/project.ts'
 import { bounds, centroid, clamp, dist, type Box } from '../geometry/quad.ts'
@@ -61,11 +62,15 @@ export class App {
   get hands() { return !!this.pump?.hand.ready && this.live.active }
   /** Instante de las órdenes manuales. */
   now() { return this.mode === 'cinematic' ? this.cine.t : this.scripted ? this.demoT : this.mode === 'demo' ? (performance.now() - this.runT0) / 1000 : this.live.now() }
-  /** El visor muestra el último fotograma cuyas manos ya se conocen: los anclajes quedan pegados a las yemas. */
-  private shown() {
-    if (this.mode === 'demo' || this.mode === 'cinematic') return this.now()
-    const n = this.live.now(), last = this.director.take.track.obs.at(-1)?.t ?? -9
-    return this.hands && n - last < .22 ? Math.min(n, last) : n - (this.live.ring.at(-1)?.t ?? n) < .3 ? this.live.ring.at(-1)?.t ?? n : n // con el video en pausa, la animación sigue
+  /** El visor va siempre con el mismo retardo: muestra cada cuadro de la cámara con las manos que le corresponden. */
+  private shown() { if (this.mode === 'demo' || this.mode === 'cinematic') return this.now(); const n = this.live.now(); return this.hands ? this.head.at(n) : n }
+  private head = new Playhead(); private lastFrame: unknown = null; private lastPaint = 0; private seenAt: number[] = []
+  /** Cuadros de cámara distintos que llegan a la pantalla por segundo. */
+  get videoFps() { const a = this.seenAt; return a.length > 3 && performance.now() - a.at(-1)! < 500 ? 1000 * (a.length - 1) / (a.at(-1)! - a[0]) : 0 }
+  /** Sin objetos en escena, repintar el mismo cuadro de cámara solo gasta gráfica. */
+  private idle() {
+    if (this.mode !== 'creator' && this.mode !== 'live' || this.rec.active || !this.live.active || !['Buscar', 'Armado'].includes(this.director.state) || this.director.take.layers.length) return false
+    return this.live.at(this.shown()) === this.lastFrame && performance.now() - this.lastPaint < 45
   }
   private tick(n: number) {
     requestAnimationFrame(x => this.tick(x))
@@ -74,14 +79,14 @@ export class App {
     if (!this.scripted && this.mode !== 'cinematic' && !this.hands) { const t = this.now(); this.director.observe({ t, left: null, right: null, face: null }) }
     if (this.pendingStyle) this.flushStyle()
     if (this.mode === 'cinematic') { this.cine.advance(dt); if (this.cine.busy) return }
-    if (this.rec.due) this.draw()
+    if (this.rec.due && !this.idle()) this.draw()
   }
   draw() {
     const t0 = performance.now(), t = this.shown(), d = this.current(); if (!d) return this.blank()
     const p: Paint = { background: () => {}, take: d.take, t, hud: this.hud, guides: this.guides && !this.rec.active, manual: d.manual ?? undefined, confirm: d.confirm.progress, tag: this.mode === 'demo' ? 'SIM' : undefined, over: d.over ? { ...d.over, text: !this.rec.active } : undefined, reduced: this.reduced }
     if (this.mode === 'demo') { const f = this.demo.frame(t, this.scripted); p.background = c => c.drawImage(f, 0, 0, W, H); if (this.scripted) p.confirm = t > 1.4 && t < 1.77 ? clamp((t - 1.5) / .18) : 0 }
     else if (this.mode === 'cinematic') { if (!this.cine.ready) return this.blank(); p.background = c => this.cine.draw(c) }
-    else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); p.background = c => this.live.draw(c, f); const fx = this.handFx; if (fx !== 'no') p.portal = c => { if (fx === 'invisible') this.fitPlate(c); this.portal.draw(c, this.portalQuads(d, t), fx, t) } }
+    else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); const pn = performance.now(); if (f !== this.lastFrame) { this.lastFrame = f; this.seenAt.push(pn); while (pn - this.seenAt[0] > 3000) this.seenAt.shift() } this.lastPaint = pn; p.background = c => this.live.draw(c, f); const fx = this.handFx; if (fx !== 'no') p.portal = c => { if (fx === 'invisible') this.fitPlate(c); this.portal.draw(c, this.portalQuads(d, t), fx, t) } }
     this.renderer.paint(p); this.rec.frame(); this.foley.advance(d.take, t)
     if (this.lat && t >= this.lat.t - .001) { this.latency = performance.now() - this.latAt; this.lat = null }
     this.measure(t0)
@@ -172,9 +177,9 @@ export class App {
     this.onChange()
   }
   private async startVision() {
-    this.closeVision(); this.visionState = 'cargando'; this.visionError = ''; this.onChange()
+    this.closeVision(); this.head.reset(); this.visionState = 'cargando'; this.visionError = ''; this.onChange()
     const p = this.pump = new Pump(this.live.view, o => {
-      const before = this.director.cues.length; this.director.observe(o); this.prepare(o.t); p.faceEvery = this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
+      const before = this.director.cues.length; this.head.seen(o.t, this.live.now()); this.director.observe(o); this.prepare(o.t); p.faceEvery = this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
       if (this.director.cues.length > before) this.mark(o.t)
     }, e => { this.visionError = e })
     p.onFace = (t, f) => { if (this.calibrating && f) this.calibrating.faces.push(f); const d = this.director, n = d.cues.length; d.faceFeed = d.handy = true; d.see(t, f); if (d.cues.length > n) this.mark(t) }
@@ -192,7 +197,7 @@ export class App {
   /** Cambiar encuadre invalida historial, detecciones pendientes y selección. */
   setView(v: Partial<Pick<View, 'mirror' | 'fx' | 'fy'>> & { rot?: Rot }) {
     Object.assign(this.live.view, v); Object.assign(this.scene.view, { rot: this.live.view.rot, mirror: this.live.view.mirror, fx: this.live.view.fx, fy: this.live.view.fy })
-    this.live.clearRing(); this.pump?.reset(); this.director = this.fresh(this.live.view, this.mode === 'demo' ? 'creator' : this.mode); this.onChange()
+    this.live.clearRing(); this.head.reset(); this.pump?.reset(); this.director = this.fresh(this.live.view, this.mode === 'demo' ? 'creator' : this.mode); this.onChange()
   }
   calibrate() {
     if (!this.pump?.face.ready) return this.warn('Enciende la cámara para calibrar el rostro.')
