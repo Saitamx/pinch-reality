@@ -14,10 +14,24 @@ describe('confirmación', () => {
     expect(run(new ConfirmDetector(), 3, t => face(between(t, 1, 1.3) ? { blinkL: .8 } : {}))).toHaveLength(1)
     expect(run(new ConfirmDetector(), 3, t => face(between(t, 1, 1.3) ? { blinkR: .8 } : {}))).toHaveLength(1)
   })
-  it('rechaza parpadeo bilateral, toque breve y ojo cerrado largo', () => {
-    for (const [b, o] of [[1.3, { blinkL: .8, blinkR: .8 }], [1.1, { blinkL: .8 }], [2, { blinkL: .8 }]] as const)
+  it('rechaza parpadeo bilateral y toque breve', () => {
+    for (const [b, o] of [[1.3, { blinkL: .8, blinkR: .8 }], [1.1, { blinkL: .8 }]] as const)
       expect(run(new ConfirmDetector(), 3, t => face(between(t, 1, b) ? o : {}))).toHaveLength(0)
   })
+  it('acepta guiños reales: sostenido, a medias, con el otro ojo entrecerrado y con pocas muestras', () => {
+    expect(run(new ConfirmDetector(), 3, t => face(between(t, 1, 2) ? { blinkL: .8 } : {}))).toHaveLength(1)
+    expect(run(new ConfirmDetector(), 3, t => face(between(t, 1, 1.4) ? { blinkL: .56, blinkR: .22 } : {}))).toHaveLength(1)
+    expect(run(new ConfirmDetector(), 3, t => face(between(t, 1, 1.4) ? { blinkL: .45, blinkR: .85 } : {}))).toHaveLength(1)
+    const d = new ConfirmDetector(); let n = 0; for (let t = 0; t < 3; t += .09) if (d.update(t, face(between(t, 1, 1.3) ? { blinkL: .7, blinkR: .3 } : {}))) n++
+    expect(n).toBe(1)
+  })
+  it('mirar hacia abajo no bloquea el guiño ni lo dispara', () => {
+    const down = (t: number) => t > .5 ? .42 : .05
+    expect(run(new ConfirmDetector(), 6, t => face({ blinkL: down(t), blinkR: down(t) }))).toHaveLength(0)
+    expect(run(new ConfirmDetector(), 6, t => face({ blinkL: between(t, 4, 4.4) ? .85 : down(t), blinkR: down(t) }))).toHaveLength(1)
+  })
+  it('un fotograma sin rostro no corta el guiño', () =>
+    expect(run(new ConfirmDetector(), 3, t => between(t, 1.1, 1.17) ? null : face(between(t, 1, 1.35) ? { blinkL: .8 } : {}))).toHaveLength(1))
   it('un parpadeo desfasado no pasa por guiño', () =>
     expect(run(new ConfirmDetector(), 3, t => face({ blinkL: between(t, 1, 1.25) ? .8 : 0, blinkR: between(t, 1.07, 1.25) ? .8 : 0 }))).toHaveLength(0))
   it('espera 900 ms antes de rearmar', () => {

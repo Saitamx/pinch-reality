@@ -9,7 +9,7 @@ import { C, TAU, ctx, glow, path, rgba, rnd, type Ctx } from './canvas.ts'
 import { Material } from './material.ts'
 import { drawGraph, nodeRects } from './graph.ts'
 
-export type Paint = {
+export type Paint = { portal?: (c: Ctx) => void;
   /** Dibuja el fotograma ya orientado, en el espacio lógico. */
   background: (c: Ctx) => void
   take: Take; t: number
@@ -44,6 +44,7 @@ export class Renderer {
     c.setTransform(k, 0, 0, k, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'
     c.fillStyle = C.coal; c.fillRect(0, 0, W, H)
     p.background(c)
+    p.portal?.(c)
     const live = take.layers.filter(l => l.assets && visible(l, t))
     for (const l of live) this.under(c, l, t)
     for (const l of live) this.object(c, l, t, take.seed, !!p.reduced)
@@ -178,7 +179,7 @@ export class Renderer {
     const q = l && r ? quadFrom(l.h, r.h) : p.manual ?? null, a = l && r ? Math.min(l.a, r.a) : 1
     for (const s of [l, r]) if (s) for (const th of [false, true]) this.threads(c, s.h[th ? 4 : 8], s.h, th, s.a)
     if (q && (p.manual === q || validQuad(q, W * H, .004))) {
-      this.box(c, q, p.manual === q ? 1 : 0, a); const ce = mid(mid(q[0], q[2]), mid(q[1], q[3])), pr = p.confirm ?? 0; this.reticle(c, ce, 30 - 8 * pr, pr, a)
+      if (!p.portal) this.box(c, q, p.manual === q ? 1 : 0, a); const ce = mid(mid(q[0], q[2]), mid(q[1], q[3])), pr = p.confirm ?? 0; this.reticle(c, ce, 30 - 8 * pr, pr, a)
     }
     for (const s of [l, r]) if (s) { c.save(); c.globalAlpha *= s.a; for (const i of [8, 4]) this.anchor(c, s.h[i]); c.restore() }
     if (!l && !r && p.manual) for (const o of p.manual) this.anchor(c, o, .8)

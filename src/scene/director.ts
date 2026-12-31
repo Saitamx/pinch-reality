@@ -1,4 +1,4 @@
-import { H, W, type Capture, type Cue, type Observation, type Pt, type Quad, type Source, type StyleId, type XF } from '../types.ts'
+import { H, W, type Capture, type Cue, type Face, type Observation, type Pt, type Quad, type Source, type StyleId, type XF } from '../types.ts'
 import { bounds, centroid, cropBox, inside, overlap, type Box } from '../geometry/quad.ts'
 import { grip, manipulate, place, type Grip } from '../geometry/transform.ts'
 import { cover, orientedSize, project, unproject, type View } from '../geometry/project.ts'
@@ -45,7 +45,9 @@ export class Director {
   gate = { confirm: true, from: -Infinity, to: Infinity }
   private pl = new PinchDetector(); private pr = new PinchDetector(); private fl = new FistDetector(); private fr = new FistDetector()
   private grip: Grip | null = null; private gripKey = ''; private from: XF | null = null
-  private handsGone = NaN
+  private handsGone = NaN; private heldQ: Quad | null = null; private heldT = -9
+  /** Último gesto de confirmación visto, sirviera o no para capturar. */
+  confirmed: { t: number; used: boolean } | null = null
   private undoStack: { id: string; before: LayerTake | null }[] = []
   constructor(public view: View, public source: Source, private hooks: Hooks, seed = 7) { this.take = newTake(seed) }
 
@@ -59,18 +61,26 @@ export class Director {
     this.undoStack.push({ id: l.id, before }); if (this.undoStack.length > 60) this.undoStack.shift()
   }
 
+  /** En vivo el rostro llega por su cuenta: es más rápido que las manos y un guiño dura muy poco. */
+  faceFeed = false
+  see(t: number, f: Face | null) {
+    if (!this.gestures || !this.confirm.update(t, f) || !this.gate.confirm) return
+    this.confirmed = { t, used: this.state === 'Armado' }; if (this.confirmed.used) this.capture(t)
+  }
   observe(o: Observation) {
     this.take.track.push(o)
     if (!this.gestures) return
     const { t, left, right } = o, L = this.active
     if (this.state === 'Buscar' || this.state === 'Armado') {
-      const q = left && right ? quadFrom(left, right) : null
+      let q = left && right ? quadFrom(left, right) : null
+      // Una detección fallida no desarma el marco: se conserva la última pose un instante.
+      if (q) { this.heldQ = q; this.heldT = t } else if (this.state === 'Armado' && this.heldQ && !this.manual && t >= this.heldT && t - this.heldT <= .25) q = this.heldQ
       const ready = this.frame.update(t, q ?? this.manual, !q)
       this.quad = q ?? this.manual
       if (ready && this.state === 'Buscar') this.go('marco')
       if (!ready && this.state === 'Armado') this.go('marco-perdido')
     }
-    if (this.confirm.update(t, o.face) && this.gate.confirm && this.state === 'Armado') this.capture(t)
+    if (!this.faceFeed) this.see(t, o.face)
     if (this.state === 'Fijo') {
       // Para enmarcar otro objeto hay que retirar las manos. Así el cierre queda limpio.
       if (left || right) this.handsGone = NaN

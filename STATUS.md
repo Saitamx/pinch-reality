@@ -23,18 +23,24 @@ Ryzen 7 5700U con Radeon integrada, 23 GB, Windows 11, Chrome 159, con cargador.
 |---|---|---|
 | Clip con manos y rostro, visión y grabación activas, 30 s a 720 × 1280 | 27 cps, p95 bajo 50 ms | 49 cps, p95 17 ms |
 | Demo a 1080 × 1920, 15 s, sin grabar | | 58 cps, p95 17 ms |
+| Guiño simulado de 0,26 s sobre manos y rostro detectados, hasta la captura | | 0,3 a 0,4 s |
+| Filtros en las manos a 1080 × 1920 | | 55 a 61 cps, uno por uno en 10 filtros |
 | Confirmación por teclado al primer cambio visible | mediana bajo 120 ms | 11 a 20 ms en 4 capturas |
-| Recorte listo tras confirmar, con el marco quieto antes | | 0,8 a 1,7 s |
+| Recorte listo tras el guiño, con rostro a la vista | | 3,3 a 4,9 s |
 | Detección de manos | | unos 70 a 90 ms por cuadro |
 | Diez reinicios | sin crecimiento | mismo número de texturas, cuadros y pistas |
 | Exportar la demo a 1080 con sonido | | 12,4 s para 12 s |
 
 La latencia no incluye el tiempo de detectar el guiño. Con batería baja, el mismo equipo cayó a unos 22 a 27 cps. Con otras pruebas pesadas en paralelo, una grabación bajó a 16 cps: cierra otras aplicaciones al grabar.
 
+## Corrección del guiño
+
+Con cámara real el guiño no capturaba. Adelantar el recorte ocupaba la gráfica y dejaba la detección sin responder entre 1,5 y 2 segundos, justo después de formar el marco. Ahora el recorte espera al gesto cuando hay un rostro a la vista: el guiño es confiable y el recorte tarda más. Además el detector acepta guiños sostenidos o con el otro ojo entrecerrado, y una detección fallida ya no desarma el marco. Falta confirmarlo con una persona guiñando.
+
 ## Pruebas
 
-- `npm test`: 66 de 66.
-- `npm run test:e2e`: 24 de 24 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
+- `npm test`: 70 de 70.
+- `npm run test:e2e`: 25 de 25 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
 - `npm run build`: correcto.
 
 ## Evidencias

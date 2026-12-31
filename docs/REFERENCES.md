@@ -12,6 +12,14 @@ Consultado el 31 de diciembre de 2026. No se copió código de Finger Quad ni de
 | torinmb/mediapipe-touchdesigner | 21db824 | MIT | Solo idea: señales a partir de puntos |
 | cyrildiagne/ar-cutpaste | 155fddc | MIT | Solo idea de interacción |
 
+| Gavinoio/finger-frame-studio | d404177 | Ninguna encontrada | Solo lista de efectos: desenfoque, caricatura, Van Gogh |
+| lingjiefeng/finger-frame-studio | a069b29 | Ninguna encontrada | Leído. Pone un video dentro del marco; no incorporado |
+| sophiamyang/finger-frame-effect | cb3a589 | Ninguna encontrada | Leído. Origen de los efectos anteriores |
+| puneethkumarj2007/FrameFX | cff6e81 | MIT | Solo idea: lápiz |
+| shreyasMH26/finger-frame | c4f5f56 | Ninguna encontrada | Solo idea: caleidoscopio |
+
+Los 18 filtros de `src/render/portal.ts` son código propio. De Finger Quad se recrearon los diez efectos y las bandas por dedo; de Noise Portal, el color por luminancia sobre ruido animado.
+
 La maqueta del plan está sin cambios en `references/hud-motion.html`.
 
 ## Modelos

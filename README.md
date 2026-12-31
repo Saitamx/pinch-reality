@@ -40,9 +40,18 @@ Versión compilada: `npm run build` y luego `npm start`, en la misma dirección.
 | Esc | Cancelar el paso actual |
 | X | Repetir la escena sin borrar la biblioteca |
 | V | Grabar o detener, con cuenta de tres segundos |
+| E | Siguiente efecto dentro del marco de los dedos |
 | C · G · H | Cámara · guías · ocultar controles |
 
 Con las manos: índices y pulgares forman el marco, un guiño confirma, una pinza mueve y dos pinzas escalan y giran. Con ratón: arrastra un rectángulo, mueve la copia y usa la rueda para escalar (con Mayús, girar). Si el guiño no te acomoda, elige asentir o abrir la boca en «Confirmar con».
+
+## Efectos en las manos
+
+En Creator y Live, el marco de tus dedos transforma en vivo lo que encierra, también tu cara. Hay 18 filtros en el panel izquierdo; la tecla E pasa al siguiente. Si estiras además el medio, el anular o el meñique de ambas manos aparece otra banda, con el filtro que sigue en la lista. «Otro filtro al volver las manos» cambia el filtro cada vez que las retiras y regresas.
+
+El filtro se graba en la toma y desaparece al capturar, para dejar limpio el objeto. El recorte siempre usa la imagen original.
+
+El panel «Toma» muestra si se ven tus manos, tu rostro y el marco, y cuánto se cierra cada ojo. Si guiñas y no captura, ahí se ve qué falta.
 
 ## Primera grabación
 
@@ -50,7 +59,7 @@ Con las manos: índices y pulgares forman el marco, un guiño confirma, una pinz
 2. En **Creator**, inicia la cámara. Deja la planta a un lado, a la altura del pecho, con luz pareja y el fondo separado de tu ropa.
 3. Pulsa **Calibrar rostro** y mira al frente dos segundos.
 4. Para que el objeto desaparezca de su sitio al levantarlo, retira la planta, pulsa **Fondo limpio**, devuélvela y pulsa **Objeto presente**. No muevas la cámara después. Sin este paso, trabaja en modo Copiar.
-5. Enmarca la planta y sostén el marco un segundo antes de guiñar. Ese segundo permite adelantar el recorte.
+5. Enmarca la planta y sostén el marco medio segundo y guiña, corto o sostenido. El recorte tarda unos 3 a 5 segundos.
 6. Revisa el recorte sobre el damero. Corrige con Punto + y Punto −, o con el pincel, y pulsa **Registrar recorte actual**.
 7. Con el objeto activo, **Importar PNG** agrega tu variante preparada. Ajusta tamaño, base y giro. Sin variante se usa un efecto gráfico local, rotulado así en el inspector.
 8. Pulsa **Guardar**, luego **V**, y repite el gesto. Graba al menos tres tomas: una estable, una con movimiento amplio y otra con una pausa antes del barrido.

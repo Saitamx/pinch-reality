@@ -37,3 +37,6 @@ dialog{background:var(--pn);color:var(--tx);border:1px solid #35413e;border-radi
 @media(max-width:560px){header .seg button{padding:0 6px;font-size:12px}.dr{padding:0 8px;font-size:12px}header{gap:6px}.transport{padding:10px}.line{flex-wrap:wrap}.line .track{order:3;flex-basis:100%}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 .stage canvas:focus-visible{outline:1px solid #465551}.mk:first-child span{transform:translateX(-92%)}.mk:nth-child(2) span{transform:translateX(-8%)}
+.seen{display:flex;gap:14px;font-size:13px;color:var(--dim)}.seen span::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;border:1px solid currentColor}.seen .on{color:var(--tx)}.seen .on::before{background:var(--lime);border-color:transparent}
+.eyes{display:grid;grid-template-columns:auto 1fr 1fr;gap:10px;align-items:center;font-size:13px;color:var(--dim)}.eyes meter{width:100%;height:10px}
+.fx{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.fx button{font:inherit;font-size:13px;padding:7px 4px;border-radius:4px;border:1px solid var(--ln);background:transparent;color:var(--dim);cursor:pointer}.fx button:hover{color:var(--tx)}.fx button.on{border-color:var(--lime);color:var(--tx);background:rgb(206 255 97/.08)}.fx button:focus-visible{outline:2px solid var(--lime);outline-offset:2px}

@@ -1,7 +1,7 @@
 import type { Face, Hand, Pt, Quad } from '../types.ts'
 import { dist, mid, validQuad } from '../geometry/quad.ts'
 /** Detectores puros: reciben una observación con tiempo en segundos y no leen el reloj. */
-export const T = { frame: .3, winkMin: .18, winkMax: .5, rearm: .9, pinchIn: .28, pinchOut: .42, hold: .12, fade: .18, fist: .45, magnet: .04, nodDeg: 12, nodMax: .85, mouth: .4 }
+export const T = { frame: .3, winkMin: .14, winkMax: .5, lost: .15, rearm: .9, pinchIn: .28, pinchOut: .42, hold: .12, fade: .18, fist: .45, magnet: .04, nodDeg: 12, nodMax: .85, mouth: .4 }
 export type Calib = { openL: number; openR: number; pitch: number; jaw: number }
 export const NEUTRAL: Calib = { openL: .08, openR: .08, pitch: 0, jaw: .02 }
 
@@ -11,7 +11,7 @@ export class FrameDetector {
   constructor(private frameArea: number) {}
   /** Un rectángulo dibujado a mano es intencional: admite objetos pequeños y no espera estabilidad. */
   update(t: number, q: Quad | null, manual = false) {
-    if (!q || !validQuad(q, this.frameArea, manual ? .003 : .02)) { this.since = NaN; return this.ready = false }
+    if (!q || !validQuad(q, this.frameArea, manual ? .003 : .012)) { this.since = NaN; return this.ready = false }
     if (Number.isNaN(this.since) || t < this.since) this.since = t
     return this.ready = manual || t - this.since >= T.frame - 1e-6
   }
@@ -48,28 +48,35 @@ export class ConfirmDetector {
   /** 0…1, cuánto del gesto está aceptado. Alimenta el anillo de la retícula. */
   progress = 0
   private st: 'neutral' | 'closed' | 'spent' = 'spent'
-  private t0 = 0; private side: 'L' | 'R' = 'L'; private last = -9
+  private t0 = 0; private side: 'L' | 'R' = 'L'; private last = -9; private seen = -9
   reset() { this.st = 'spent'; this.progress = 0 }
   update(t: number, f: Face | null): boolean {
-    if (!f) { this.reset(); return false }
+    if (!f) { if (t - this.seen > T.lost) this.reset(); return false }
+    this.seen = t
     return this.mode === 'wink' ? this.wink(t, f) : this.pulse(t, f)
   }
   private fire(t: number) { this.st = 'spent'; this.last = t; this.progress = 0; return true }
+  /** Cierre de cada ojo respecto de su apertura habitual, 0…1. Lo usa también el medidor del inspector. */
+  eyes = { l: 0, r: 0 }; private base: [number, number] | null = null; private baseT = 0; private from: Calib | null = null
   private wink(t: number, f: Face) {
-    const n = (v: number, o: number) => (v - o) / Math.max(.2, 1 - o)
-    const l = n(f.blinkL, Math.min(this.calib.openL, .5)), r = n(f.blinkR, Math.min(this.calib.openR, .5))
-    const open = l < .3 && r < .3
-    if (this.st === 'spent') { if (open && t - this.last > T.rearm) this.st = 'neutral'; return false }
+    if (this.from !== this.calib) { this.from = this.calib; this.base = [this.calib.openL, this.calib.openR] }
+    const b = this.base!, n = (v: number, o: number) => (v - Math.min(o, .5)) / Math.max(.2, 1 - Math.min(o, .5))
+    const l = n(f.blinkL, b[0]), r = n(f.blinkR, b[1]); this.eyes = { l, r }
+    // Mirar hacia abajo o entrecerrar los ojos sube ambos valores: la apertura habitual los sigue despacio.
+    const dt0 = Math.min(.2, Math.max(0, t - this.baseT)); this.baseT = t
+    if (this.st !== 'closed' && Math.abs(l - r) < .2 && Math.max(f.blinkL, f.blinkR) < .62) { const k = 1 - Math.exp(-dt0 / 1.2); b[0] += (f.blinkL - b[0]) * k; b[1] += (f.blinkR - b[1]) * k }
+    if (this.st === 'spent') { if (l < .4 && r < .4 && Math.abs(l - r) < .25 && t - this.last > T.rearm) this.st = 'neutral'; return false }
     if (this.st === 'neutral') {
-      if (l > .65 && r < .3 || r > .65 && l < .3) { this.st = 'closed'; this.t0 = t; this.side = l > r ? 'L' : 'R' }
+      // Al guiñar, el otro ojo casi siempre se entrecierra: manda la diferencia, no que siga del todo abierto.
+      if (Math.max(l, r) > .45 && Math.abs(l - r) > .28) { this.st = 'closed'; this.t0 = t; this.side = l > r ? 'L' : 'R' }
       else if (l > .5 && r > .5) this.st = 'spent'
       return false
     }
     const c = this.side === 'L' ? l : r, o = this.side === 'L' ? r : l, dt = t - this.t0
     this.progress = Math.min(1, dt / T.winkMin)
-    if (o > .45 || dt > T.winkMax + 1e-6) { this.reset(); return false }
     if (c < .4) return dt >= T.winkMin - 1e-6 ? this.fire(t) : (this.reset(), false)
-    return false
+    if (c - o < .15) { this.reset(); return false }
+    return dt >= T.winkMax - 1e-6 ? this.fire(t) : false // un guiño sostenido también confirma
   }
   private pulse(t: number, f: Face) {
     const nod = this.mode === 'nod'

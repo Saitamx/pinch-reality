@@ -51,6 +51,7 @@ const LONG = Number(q.get('manos')) || 448
 /** Mantiene como máximo una detección en curso por tarea y solo el fotograma más reciente. */
 export class Pump {
   readonly hand = new Task('hand', PREF); readonly face = new Task('face', PREF); stats: Stats = { hand: 0, face: 0, dropped: 0, sent: 0 }
+  onFace: ((t: number, f: Face | null) => void) | null = null
   norm: Normalizer; faceEvery = .05; private gen = 0; private hb = false; private fb = false; private lastFace: Face | null = null; private lastFaceT = -9
   constructor(view: View, private out: (o: Observation) => void, private fail: (e: string) => void) { this.norm = new Normalizer(view) }
   reset() { this.gen++; this.norm.reset(); this.lastFace = null; this.lastFaceT = -9 }
@@ -70,7 +71,7 @@ export class Pump {
     }
     if (this.face.ready && !this.fb && t - this.lastFaceT >= this.faceEvery) {
       this.fb = true
-      grab(384).then(b => this.face.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => { if (gen !== this.gen) return; this.stats.face = this.stats.face * .9 + r.ms * .1; this.lastFace = this.norm.face(r.face); this.lastFaceT = t }).catch(e => this.fail(e.message)).finally(() => { this.fb = false })
+      grab(640).then(b => this.face.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => { if (gen !== this.gen) return; this.stats.face = this.stats.face * .9 + r.ms * .1; this.lastFace = this.norm.face(r.face); this.lastFaceT = t; this.onFace?.(t, this.lastFace) }).catch(e => this.fail(e.message)).finally(() => { this.fb = false })
     }
   }
   close() { this.gen++; this.hand.close(); this.face.close() }
