@@ -41,10 +41,14 @@ Con cámara real el guiño no capturaba. Adelantar el recorte ocupaba la gráfic
 
 En vivo, el agarre acepta una pinza imperfecta o la mano cerrada, con 120 px de margen, y una lectura suelta no lo deja caer. No hay imán hacia el origen: el recorte queda donde se suelta y se puede volver a tomar. El interior de la máscara ahora es sólido; antes la duda del modelo sobre personas se veía como transparencia. Probado con manos simuladas; falta con una mano real.
 
+## Capa de invisibilidad
+
+Probada con un clip donde la escena está vacía, luego entra una persona y cambia la luz. El fondo calza y la cara desaparece dentro del cuadro. Falta con la cámara real, donde cualquier movimiento del equipo se nota.
+
 ## Pruebas
 
-- `npm test`: 77 de 77.
-- `npm run test:e2e`: 25 de 25 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
+- `npm test`: 79 de 79.
+- `npm run test:e2e`: 26 de 26 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
 - `npm run build`: correcto.
 
 ## Evidencias

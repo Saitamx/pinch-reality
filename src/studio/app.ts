@@ -1,14 +1,15 @@
 import { H, STYLES, W, type Face, type Hand, type Quad, type Source, type StyleId, type XF } from '../types.ts'
-import { pointerToComp, orientedSize, project, unproject, type Rot, type View } from '../geometry/project.ts'
+import { drawCover, pointerToComp, orientedSize, project, unproject, type Rot, type View } from '../geometry/project.ts'
 import { bounds, centroid, clamp, dist, type Box } from '../geometry/quad.ts'
 import { grip, manipulate, type Grip } from '../geometry/transform.ts'
 import { Director, uid, type Request } from '../scene/director.ts'
 import { calibrate, palm, validateCalib, type ConfirmMode } from '../scene/gestures.ts'
 import { Track, xfAt, type Bmp, type LayerTake, type Styled } from '../scene/take.ts'
 import { Renderer, type Paint } from '../render/renderer.ts'
-import { ctx, make } from '../render/canvas.ts'
+import { ctx, make, type Ctx } from '../render/canvas.ts'
 import { DUR, DemoSource, SCENES, type DemoKind } from '../source/demo.ts'
 import { LiveSource } from '../source/live.ts'
+import { matchLight, plateFrom } from '../source/plate.ts'
 import { FX, Portal, type FxId } from '../render/portal.ts'
 import { Pump, Task } from '../vision/vision.ts'
 import { MaskEdit, build, crop, seeds, segment, type Cut, type Raw } from '../vision/cutout.ts'
@@ -80,7 +81,7 @@ export class App {
     const p: Paint = { background: () => {}, take: d.take, t, hud: this.hud, guides: this.guides && !this.rec.active, manual: d.manual ?? undefined, confirm: d.confirm.progress, tag: this.mode === 'demo' ? 'SIM' : undefined, over: d.over ? { ...d.over, text: !this.rec.active } : undefined, reduced: this.reduced }
     if (this.mode === 'demo') { const f = this.demo.frame(t, this.scripted); p.background = c => c.drawImage(f, 0, 0, W, H); if (this.scripted) p.confirm = t > 1.4 && t < 1.77 ? clamp((t - 1.5) / .18) : 0 }
     else if (this.mode === 'cinematic') { if (!this.cine.ready) return this.blank(); p.background = c => this.cine.draw(c) }
-    else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); p.background = c => this.live.draw(c, f); const fx = this.handFx; if (fx !== 'no') p.portal = c => this.portal.draw(c, this.portalQuads(d, t), fx, t) }
+    else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); p.background = c => this.live.draw(c, f); const fx = this.handFx; if (fx !== 'no') p.portal = c => { if (fx === 'invisible') this.fitPlate(c); this.portal.draw(c, this.portalQuads(d, t), fx, t) } }
     this.renderer.paint(p); this.rec.frame(); this.foley.advance(d.take, t)
     if (this.lat && t >= this.lat.t - .001) { this.latency = performance.now() - this.latAt; this.lat = null }
     this.measure(t0)
@@ -100,9 +101,41 @@ export class App {
     this.portal.bands.reset(); return d.manual ? [d.manual] : []
   }
   private seenHands: { l: Hand | null; r: Hand | null; lt: number; rt: number } = { l: null, r: null, lt: -9, rt: -9 }
+  // ── Capa de invisibilidad ─────────────────────────────────
+  /** Fondo sin persona, orientado y sin espejo. Vive en memoria y se pierde al cerrar la página. */
+  private empty: Bmp | null = null; cloak: '' | 'sal' | 'cuenta' | 'captura' = ''; cloakN = 0; private cloakRun = 0; private plateKey = ''; private fitT = 0; private offN = 0
+  get hasPlate() { return !!(this.empty ?? this.cleanFrame) }
+  /** Espera a que la escena quede vacía, cuenta 3, 2, 1 y promedia varios fotogramas. Si alguien vuelve a entrar, la cuenta parte de nuevo. */
+  async capturePlate(): Promise<boolean> {
+    if (this.cloak) { this.cloakRun++; this.cloak = ''; this.cloakN = 0; this.onChange(); return false }
+    if (!this.live.active) { this.warn('Inicia la cámara antes de capturar el fondo.'); return false }
+    const run = ++this.cloakRun, on = () => run === this.cloakRun && this.live.active, wait = (ms: number) => new Promise(r => setTimeout(r, ms)), snd = new AudioContext(), t0 = performance.now()
+    const beep = (f: number, s = .12) => { const o = snd.createOscillator(), g = snd.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.12, snd.currentTime); g.gain.exponentialRampToValueAtTime(.001, snd.currentTime + s); o.connect(g).connect(snd.destination); o.start(); o.stop(snd.currentTime + s) }
+    const seen = () => { const o = this.director.take.track.obs.at(-1); return this.hands && !!o && !!(o.face || o.left || o.right) }, say = (c: App['cloak'], n = 0) => { this.cloak = c; this.cloakN = n; this.onChange() }
+    try {
+      for (;;) {
+        say('sal'); let clear = performance.now(); while (performance.now() - clear < 900) { await wait(80); if (!on()) return false; if (seen()) clear = performance.now(); if (performance.now() - t0 > 30_000) { this.warn('Todavía veo a alguien en la escena. Sal por completo e inténtalo otra vez.'); return false } }
+        let back = false; for (let n = 3; n > 0 && !back; n--) { say('cuenta', n); beep(620); for (let i = 0; i < 12 && !back; i++) { await wait(83); if (!on()) return false; back = seen() } }
+        if (back) continue
+        say('captura'); const fs: Bmp[] = []; for (let i = 0; i < 9 && !back; i++) { const f = this.live.ring.at(-1), b = f && this.live.freeze(f.t); if (b) fs.push(b); await wait(110); if (!on()) return false; back = seen() }
+        if (back || fs.length < 5 || fs.some(f => f.width !== fs[0].width || f.height !== fs[0].height)) continue
+        const p = await plateFrom(fs); if (!on()) return false; this.empty = p; this.plateKey = ''; this.offN = 0; this.portal.gain = [1, 1, 1]; this.handFx = 'invisible'; beep(1240, .4); this.warn('Fondo capturado. Vuelve y haz el cuadro con las manos. No muevas la cámara.', 'info'); return true
+      }
+    } finally { if (run === this.cloakRun) say(''); setTimeout(() => void snd.close(), 600) }
+  }
+  private small = [0, 1].map(() => ctx(make(36, 64), true))
+  /** Compone el fondo con el encuadre actual y, cuatro veces por segundo, lo iguala con la luz que ve la cámara. */
+  private fitPlate(c: Ctx) {
+    const P = this.portal, b = this.empty ?? this.cleanFrame, v = this.live.view, [w, h] = orientedSize(v); if (!b || Math.abs(b.width / b.height - w / h) > .01) { P.plate = null; this.plateKey = ''; return }
+    const key = [v.mirror, v.fx, v.fy, w, h, !!this.empty, b.width].join()
+    if (key !== this.plateKey || !P.plate) { this.plateKey = key; const o = make(W, H); drawCover(ctx(o), b, { ...v, rot: 0, rawW: b.width, rawH: b.height }); P.plate = o; this.small[1].drawImage(o, 0, 0, 36, 64); this.fitT = 0 }
+    const n = performance.now(); if (n - this.fitT < 250) return; const first = !this.fitT; this.fitT = n
+    this.small[0].drawImage(c.canvas, 0, 0, 36, 64); const m = matchLight(this.small[0].getImageData(0, 0, 36, 64).data, this.small[1].getImageData(0, 0, 36, 64).data), k = first ? 1 : .25; const G = m.gain; if (G) P.gain = P.gain.map((g, i) => g + (G[i] - g) * k) as typeof P.gain
+    this.offN = m.off > 26 ? this.offN + 1 : 0; if (this.offN === 12) this.warn('El fondo guardado ya no calza: parece que la cámara se movió. Captúralo otra vez.')
+  }
   /** Como en Finger Quad: cada vez que las manos vuelven, aparece otro filtro. */
   fxShuffle = false; private fxGone = -1
-  nextFx(skipNone = false) { if (skipNone) { this.handFx = FX[(FX.findIndex(f => f.id === this.handFx) + 1) % FX.length].id; return this.onChange() } const i = FX.findIndex(f => f.id === this.handFx); this.handFx = i === FX.length - 1 ? 'no' : FX[i + 1].id; this.onChange() }
+  nextFx(skipNone = false) { if (skipNone) { const F = FX.filter(f => f.id !== 'invisible' || this.hasPlate); this.handFx = F[(F.findIndex(f => f.id === this.handFx) + 1) % F.length].id; return this.onChange() } const F = FX.filter(f => f.id !== 'invisible' || this.hasPlate), i = F.findIndex(f => f.id === this.handFx); this.handFx = i === F.length - 1 ? 'no' : F[i + 1].id; this.onChange() }
   private measure(t0: number) {
     void t0; this.times.push(performance.now()); while (this.times.length > 2 && this.times.at(-1)! - this.times[0] > 3000) this.times.shift()
     if (this.times.length > 20 && this.times.length % 10 === 0) { const g = this.times.slice(1).map((v, i) => v - this.times[i]).sort((a, b) => a - b); this.p95 = g[Math.floor(g.length * .95)]; this.fps = 1000 * g.length / (this.times.at(-1)! - this.times[0]) }
@@ -362,6 +395,7 @@ export class App {
   // ── Grabación ─────────────────────────────────────────────
   setQuality(w: number) { if (this.rec.active) return; this.canvas.width = w; this.canvas.height = w * 16 / 9; this.onChange() }
   async record(): Promise<Clip | null> {
+    if (this.cloak) { this.warn('Espera a que termine la captura del fondo.', 'info'); return null }
     if (this.rec.active) { this.rec.stop(); return null } if (this.countdown) { this.countdown = 0; this.onChange(); return null }
     if (this.mode === 'cinematic') { this.warn('En Cinematic usa «Exportar»: procesa cada fotograma del archivo.', 'info'); return null }
     if (this.mode !== 'demo' && !this.live.active) { this.warn('Enciende la cámara antes de grabar.'); return null }

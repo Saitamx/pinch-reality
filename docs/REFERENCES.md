@@ -17,8 +17,11 @@ Consultado el 31 de diciembre de 2026. No se copió código de Finger Quad ni de
 | sophiamyang/finger-frame-effect | cb3a589 | Ninguna encontrada | Leído. Origen de los efectos anteriores |
 | puneethkumarj2007/FrameFX | cff6e81 | MIT | Solo idea: lápiz |
 | shreyasMH26/finger-frame | c4f5f56 | Ninguna encontrada | Solo idea: caleidoscopio |
+| Atomiicradius/Webcloak | 9018eb9 | Ninguna encontrada | Solo idea: fondo guardado dentro del cuadro de las manos |
+| umar-patel07/VanishFrame | c933a1b | Ninguna encontrada | Solo idea: salir de la escena antes de guardar el fondo |
+| kaustubh-sadekar/Invisibility_Cloak | aaddac8 | MIT | Leído. Usa una tela roja; no incorporado |
 
-Los 18 filtros de `src/render/portal.ts` son código propio. De Finger Quad se recrearon los diez efectos y las bandas por dedo; de Noise Portal, el color por luminancia sobre ruido animado.
+Los 19 filtros de `src/render/portal.ts` son código propio. De Finger Quad se recrearon los diez efectos y las bandas por dedo; de Noise Portal, el color por luminancia sobre ruido animado.
 
 La maqueta del plan está sin cambios en `references/hud-motion.html`.
 

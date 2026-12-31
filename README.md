@@ -49,7 +49,9 @@ Con las manos: índices y pulgares forman el marco, un guiño confirma, una pinz
 
 ## Efectos en las manos
 
-En Creator y Live, el marco de tus dedos transforma en vivo lo que encierra, también tu cara. Hay 18 filtros en el panel izquierdo; la tecla E pasa al siguiente. Si estiras además el medio, el anular o el meñique de ambas manos aparece otra banda, con el filtro que sigue en la lista. «Otro filtro al volver las manos» cambia el filtro cada vez que las retiras y regresas.
+En Creator y Live, el marco de tus dedos transforma en vivo lo que encierra, también tu cara. Hay 19 filtros en el panel izquierdo; la tecla E pasa al siguiente. Si estiras además el medio, el anular o el meñique de ambas manos aparece otra banda, con el filtro que sigue en la lista. «Otro filtro al volver las manos» cambia el filtro cada vez que las retiras y regresas.
+
+**Capa de invisibilidad.** Deja la cámara fija y pulsa «Invisible». Sal de la escena: cuando la cámara ya no te ve, cuenta 3, 2, 1 con un aviso sonoro y guarda el fondo vacío. Si vuelves antes, la cuenta parte de nuevo. Al terminar suena un aviso más agudo; vuelve y haz el cuadro: lo que encierres muestra lo que hay detrás. La luz se corrige sola. Si mueves la cámara, usa «Capturar fondo otra vez». El fondo queda solo en memoria.
 
 Las esquinas siguen tus yemas en cualquier giro. Si giras las manos en sentidos opuestos, los lados se cruzan y el filtro queda en ambas partes. Para capturar un objeto hay que volver a un cuadro sin cruces.
 

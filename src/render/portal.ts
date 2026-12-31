@@ -1,10 +1,11 @@
 import { H, W, type Hand, type Pt, type Quad } from '../types.ts'
 import { clamp, dist, ease, pieces } from '../geometry/quad.ts'
 import { glow, make, path, rgba, type Ctx } from './canvas.ts'
+import type { Bmp } from '../scene/take.ts'
 /** Efectos en vivo dentro del marco de los dedos. La idea viene de Finger Quad y Noise Portal; el código es propio. */
-export type FxId = 'cyber' | 'negativo' | 'tono' | 'aceite' | 'termico' | 'comic' | 'glitch' | 'pixel' | 'vapor' | 'rayosx' | 'noir' | 'matrix' | 'solar' | 'caricatura' | 'vangogh' | 'lapiz' | 'caleido' | 'borroso'
+export type FxId = 'cyber' | 'negativo' | 'tono' | 'aceite' | 'termico' | 'comic' | 'glitch' | 'pixel' | 'vapor' | 'rayosx' | 'noir' | 'matrix' | 'solar' | 'caricatura' | 'vangogh' | 'lapiz' | 'caleido' | 'borroso' | 'invisible'
 export const FX: { id: FxId; name: string }[] = [{ id: 'cyber', name: 'Cyberpunk' }, { id: 'negativo', name: 'Negativo' }, { id: 'tono', name: 'Otro tono' }, { id: 'aceite', name: 'Aceite' }, { id: 'termico', name: 'Térmico' }, { id: 'comic', name: 'Cómic' }, { id: 'glitch', name: 'Glitch' }, { id: 'pixel', name: 'Píxel' },
-  { id: 'vapor', name: 'Vaporwave' }, { id: 'rayosx', name: 'Rayos X' }, { id: 'noir', name: 'Cine negro' }, { id: 'matrix', name: 'Matrix' }, { id: 'solar', name: 'Solarizado' }, { id: 'caricatura', name: 'Caricatura' }, { id: 'vangogh', name: 'Van Gogh' }, { id: 'lapiz', name: 'Lápiz' }, { id: 'caleido', name: 'Caleidoscopio' }, { id: 'borroso', name: 'Desenfoque' }]
+  { id: 'vapor', name: 'Vaporwave' }, { id: 'rayosx', name: 'Rayos X' }, { id: 'noir', name: 'Cine negro' }, { id: 'matrix', name: 'Matrix' }, { id: 'solar', name: 'Solarizado' }, { id: 'caricatura', name: 'Caricatura' }, { id: 'vangogh', name: 'Van Gogh' }, { id: 'lapiz', name: 'Lápiz' }, { id: 'caleido', name: 'Caleidoscopio' }, { id: 'borroso', name: 'Desenfoque' }, { id: 'invisible', name: 'Invisible' }]
 
 const LEVELS = [[4, 3], [8, 6], [12, 10], [16, 14], [20, 18]] as const
 /** Dedo estirado, con histéresis para que la banda no parpadee en el límite. */
@@ -81,9 +82,11 @@ const GLSL: Record<FxId, string> = {
     c = mix(vec3(L(c)), c, 1.5)*1.05; c += .12*hue(R*.0016-uT*.12);`,
   borroso: `
     vec3 a = vec3(0.); float W = 0.; for(int i=0;i<40;i++){ float k = float(i), r = sqrt(k/40.)*46., g = k*2.39996; vec3 z = V(q+vec2(cos(g),sin(g))*r*e); float b = .25+pow(L(z),4.)*2.; a += z*b; W += b; } c = a/W; c = mix(c, vec3(.92,.97,1.), .1) + (h(u)-.5)*.02;`,
+  invisible: `
+    float k = 1.-uA; vec2 w = (vec2(n(u*.008+uT*2.), n(u*.008-uT*2.+9.))-.5)*k*.09; c = texture(uP, clamp(q+w,0.,1.)).rgb*uG; c += hue(q.y*1.5+uT*.4)*k*.35;`,   // al abrirse ondula como agua; ya abierto es solo el fondo
 }
 const FS = (body: string) => `#version 300 es
-precision highp float; out vec4 o; uniform sampler2D uV; uniform vec2 uS; uniform vec2 uC; uniform float uT, uA;
+precision highp float; out vec4 o; uniform sampler2D uV, uP; uniform vec3 uG; uniform vec2 uS; uniform vec2 uC; uniform float uT, uA;
 float h(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*45758.5453); }
 float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
 float L(vec3 c){ return dot(c, vec3(.299,.587,.114)); }
@@ -97,11 +100,12 @@ void main(){
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null>; ok?: boolean }
 export class Portal {
   readonly bands = new Bands(); private cv = make(2, 2); private gl: WebGL2RenderingContext | null = null; private progs = new Map<FxId, Prog>(); private tried = false
-  private a = 0; private last = 0; private held: Quad[] = []
+  private back: WebGLTexture | null = null; private a = 0; private last = 0; private held: Quad[] = []
   private init() {
     this.tried = true; const g = this.cv.getContext('webgl2', { premultipliedAlpha: true, antialias: true, preserveDrawingBuffer: true }) as WebGL2RenderingContext | null; if (!g) return
     g.getExtension('KHR_parallel_shader_compile'); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0)
-    g.bindTexture(g.TEXTURE_2D, g.createTexture()); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v)
+    const tex = (unit: number) => { const x = g.createTexture(); g.activeTexture(unit); g.bindTexture(g.TEXTURE_2D, x); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); return x }
+    this.back = tex(g.TEXTURE1); tex(g.TEXTURE0); this.sent = null
     this.cv.addEventListener?.('webglcontextlost', () => { this.gl = null; this.tried = false; this.progs.clear(); this.cv = make(2, 2) }); this.gl = g
   }
   /** Compila todos los filtros en segundo plano para que cambiar no corte la imagen. */
@@ -112,21 +116,25 @@ export class Portal {
     g.bindAttribLocation(p, 0, 'p'); g.linkProgram(p); const r: Prog = { p, u: {} }; this.progs.set(id, r); return r
   }
   private use(id: FxId): Prog | null {
-    const g = this.gl!, r = this.start(id); if (r.ok === undefined) { r.ok = !!g.getProgramParameter(r.p, g.LINK_STATUS); if (!r.ok) console.error('Filtro', id, g.getAttachedShaders(r.p)?.map(x => g.getShaderInfoLog(x)).join('')); for (const n of ['uV', 'uS', 'uT', 'uA', 'uC']) r.u[n] = g.getUniformLocation(r.p, n) }
+    const g = this.gl!, r = this.start(id); if (r.ok === undefined) { r.ok = !!g.getProgramParameter(r.p, g.LINK_STATUS); if (!r.ok) console.error('Filtro', id, g.getAttachedShaders(r.p)?.map(x => g.getShaderInfoLog(x)).join('')); for (const n of ['uV', 'uP', 'uG', 'uS', 'uT', 'uA', 'uC']) r.u[n] = g.getUniformLocation(r.p, n) }
     if (!r.ok) return null; g.useProgram(r.p); return r
   }
+  /** Fondo vacío ya compuesto como se ve en pantalla, y la ganancia que lo iguala con la luz actual. */
+  plate: Bmp | null = null; gain: [number, number, number] = [1, 1, 1]; private sent: Bmp | null = null
+  private list(fx: FxId) { return FX.filter(f => f.id !== 'invisible' || this.plate || fx === 'invisible') }
   /** `quads` vacío cierra el portal con un fundido. Se dibuja sobre el video y debajo de objetos y HUD. */
   draw(c: Ctx, quads: Quad[], fx: FxId, t: number) {
     const now = performance.now(), dt = Math.min(.1, (now - this.last) / 1000); this.last = now
     if (quads.length) this.held = quads; this.a = clamp(this.a + (quads.length ? dt / .16 : -dt / .2)); if (this.a <= 0 || !this.held.length) return
-    if (!this.gl && !this.tried) this.init(); const g = this.gl, i0 = FX.findIndex(f => f.id === fx); if (g) this.filter(c, g, i0, t)
-    this.held.forEach((q, i) => this.frame(c, q, i, t, ease(this.a), FX[(i0 + i) % FX.length].name))
+    if (!this.gl && !this.tried) this.init(); const g = this.gl, F = this.list(fx), i0 = F.findIndex(f => f.id === fx), at = (i: number) => F[(i0 + i) % F.length]; if (g) this.filter(c, g, at, t)
+    this.held.forEach((q, i) => this.frame(c, q, i, t, ease(this.a), at(i).id === 'invisible' && !this.plate ? 'Falta el fondo' : at(i).name))
   }
-  private filter(c: Ctx, g: WebGL2RenderingContext, i0: number, t: number) {
+  private filter(c: Ctx, g: WebGL2RenderingContext, at: (i: number) => { id: FxId }, t: number) {
     const src = c.canvas, w = src.width, h = src.height; if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h }
     g.viewport(0, 0, w, h); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, src as HTMLCanvasElement)
+    if (this.plate && this.sent !== this.plate) { this.sent = this.plate; g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, this.back); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, this.plate as HTMLCanvasElement); g.activeTexture(g.TEXTURE0) }
     this.held.forEach((q, i) => {
-      const r = this.use(FX[(i0 + i) % FX.length].id); if (!r) return
+      const id = at(i).id; if (id === 'invisible' && !this.plate) return; const r = this.use(id); if (!r) return; g.uniform1i(r.u.uP, 1); g.uniform3f(r.u.uG, ...this.gain)
       g.uniform2f(r.u.uS, w, h); g.uniform1f(r.u.uT, t % 600); g.uniform1f(r.u.uA, ease(this.a)); g.uniform2f(r.u.uC, (q[0].x + q[1].x + q[2].x + q[3].x) / 4 / W, (q[0].y + q[1].y + q[2].y + q[3].y) / 4 / H)
       g.bufferData(g.ARRAY_BUFFER, new Float32Array(pieces(q).tris.flat().flatMap(p => [p.x / W, p.y / H])), g.DYNAMIC_DRAW); g.drawArrays(g.TRIANGLES, 0, 6)
     })
