@@ -1,0 +1,91 @@
+# Reality Editor · EcoQuerAI Labs
+
+Estudio local para grabar el Reel «La planta del futuro»: enmarcas un objeto con los dedos, guiñas, se despega de la imagen, se transforma y vuelve a su sitio. Todo el video sale de un solo lienzo vertical.
+
+## Arranque
+
+Requiere Node 20.19 o posterior y Chrome. La primera vez descarga unos 42 MB de modelos.
+
+```powershell
+npm install
+```
+
+```powershell
+npm run dev:all
+```
+
+Abre <http://localhost:5317>. La página parte en Demo, sin pedir cámara. `dev:all` enciende también el servidor de ediciones en `127.0.0.1:5318`; para grabar en Creator basta `npm run dev`.
+
+Versión compilada: `npm run build` y luego `npm start`, en la misma dirección. Cierra la aplicación antes de compilar: Windows bloquea los modelos mientras están en uso.
+
+## Los cuatro modos
+
+| Modo | Para qué sirve | Red |
+|---|---|---|
+| Demo | Ensayar el guion sin cámara. Persona, planta y manos son dibujos y el video lleva la marca SIM. Incluye una escena con tres objetos. | Ninguna |
+| Creator | Grabar con cámara o clip y variantes preparadas. | Ninguna |
+| Live | Igual que Creator, con opción de edición remota. | Solo si la eliges |
+| Cinematic | Procesar un archivo de video por marca de tiempo y exportarlo. | Ninguna |
+
+## Controles
+
+| Tecla | Acción |
+|---|---|
+| Espacio | Capturar lo enmarcado, o aceptar el recorte |
+| 1 · 2 · 3 | Cyberpunk · Cristal · Biomecánico |
+| Intro | Fijar en su sitio |
+| N | Otro objeto, conservando los fijados |
+| Supr | Borrar el objeto activo |
+| Ctrl Z | Deshacer en el objeto activo |
+| Esc | Cancelar el paso actual |
+| X | Repetir la escena sin borrar la biblioteca |
+| V | Grabar o detener, con cuenta de tres segundos |
+| C · G · H | Cámara · guías · ocultar controles |
+
+Con las manos: índices y pulgares forman el marco, un guiño confirma, una pinza mueve y dos pinzas escalan y giran. Con ratón: arrastra un rectángulo, mueve la copia y usa la rueda para escalar (con Mayús, girar). Si el guiño no te acomoda, elige asentir o abrir la boca en «Confirmar con».
+
+## Primera grabación
+
+1. Conecta el cargador y cierra otras aplicaciones que usen la cámara. Con poca batería Chrome baja a 30 cuadros por segundo.
+2. En **Creator**, inicia la cámara. Deja la planta a un lado, a la altura del pecho, con luz pareja y el fondo separado de tu ropa.
+3. Pulsa **Calibrar rostro** y mira al frente dos segundos.
+4. Para que el objeto desaparezca de su sitio al levantarlo, retira la planta, pulsa **Fondo limpio**, devuélvela y pulsa **Objeto presente**. No muevas la cámara después. Sin este paso, trabaja en modo Copiar.
+5. Enmarca la planta y sostén el marco un segundo antes de guiñar. Ese segundo permite adelantar el recorte.
+6. Revisa el recorte sobre el damero. Corrige con Punto + y Punto −, o con el pincel, y pulsa **Registrar recorte actual**.
+7. Con el objeto activo, **Importar PNG** agrega tu variante preparada. Ajusta tamaño, base y giro. Sin variante se usa un efecto gráfico local, rotulado así en el inspector.
+8. Pulsa **Guardar**, luego **V**, y repite el gesto. Graba al menos tres tomas: una estable, una con movimiento amplio y otra con una pausa antes del barrido.
+9. Descarga cada toma. El navegador avisa si cierras con tomas sin guardar.
+
+## Edición real con OpenAI
+
+El servidor parte con un simulador gratuito. Para una edición real copia `.env.example` como `.env`, pon tu clave, cambia `EDIT_PROVIDER=openai` y reinicia el servidor. En **Live**, elige «Edición remota» y pulsa **Autorizar una edición**: cada autorización envía un recorte y puede tener costo. No hay reintentos automáticos. El servidor solo atiende páginas abiertas en este equipo; no lo publiques sin agregar autenticación y cuotas.
+
+La voz real necesita además `VOICE_PROVIDER=openai` y cobra mientras está encendida. El campo «Escribe una palabra» prueba los mismos comandos sin costo.
+
+## Cinematic
+
+Abre el archivo original y pulsa **Detectar gestos**, o dibuja un marco sobre el video. Arrastra los marcadores, o muévelos con las flechas (Mayús avanza diez cuadros). Cambiar marcador, estilo o textura no repite la detección. **Exportar** procesa cada cuadro y conserva el audio original. Si marcas «Sonido», el diseño sonoro lo reemplaza.
+
+## Si algo falla
+
+| Se ve esto | Qué hacer |
+|---|---|
+| «Falta el modelo…» | `npm run setup` con internet. Demo funciona igual. |
+| La cámara no abre | Revisa el permiso en el candado de la barra y cierra Zoom, Teams u OBS. |
+| El punto no coincide con la yema | Revisa Giro y Espejo. |
+| La planta queda duplicada | Usa Fondo limpio y modo Extraer. |
+| Halo o fondo dentro del recorte | Punto − sobre el fondo. Funciona mejor con contraste entre objeto y pared. |
+| Va lento | Baja a 720 × 1280 y conecta el cargador. `?vision=gpu` prueba la detección en la gráfica. |
+| Puerto ocupado | La web usa 5317 y el servidor 5318 (`API_PORT`; ajusta también `vite.config.ts`). |
+
+## Pruebas
+
+```powershell
+npm test
+```
+
+```powershell
+npm run test:e2e
+```
+
+Las pruebas de navegador usan Chrome y necesitan `ffmpeg` y `ffprobe`. Mediciones: `node scripts/medir.mjs` y `node scripts/latencia.mjs`. Resultados en [STATUS.md](STATUS.md); procedencia y licencias en [docs/REFERENCES.md](docs/REFERENCES.md).

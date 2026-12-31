@@ -14,7 +14,7 @@ export function crop(id: string, frame: Bmp, c: [number, number, number, number]
   return { id, w, h, image, rgba: ctx(image, true).getImageData(0, 0, w, h).data, clean: clean && cut(clean), tint }
 }
 /** Semillas iniciales: la retícula y un punto hacia la base, para unir hojas y maceta. */
-export function seeds(c: Capture): Stroke2[] {
+export function seeds(c: Pick<Capture, 'cropPx' | 'polygonPx' | 'seedPx'>): Stroke2[] {
   const n = (p: Pt) => ({ x: clamp((p.x - c.cropPx[0]) / c.cropPx[2], .02, .98), y: clamp((p.y - c.cropPx[1]) / c.cropPx[3], .02, .98) })
   const q = c.polygonPx, s = n(c.seedPx), low = n({ x: (q[2].x + q[3].x) / 2, y: (q[2].y + q[3].y) / 2 }), top = n({ x: (q[0].x + q[1].x) / 2, y: (q[0].y + q[1].y) / 2 }).y
   return [{ add: true, pts: [s] }, { add: true, pts: [{ x: s.x, y: clamp(top + (low.y - top) * .74, s.y, .95) }] }]

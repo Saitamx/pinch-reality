@@ -40,9 +40,9 @@ void main(){
     c += vec3(.81,1.,.38)*step(.985,h1(floor(uv/px/5.)))*ridge*.8;
   } else if(uStyle==1){
     float ca = pow(vn(uv*vec2(9.,7.)+n.xy*2.6)*vn(uv*vec2(17.,13.)-n.xy*3.4),1.4)*2.4;
-    c = grad4(clamp(T*.8+env*.22-.08,0.,1.), vec3(.05,.04,.045), vec3(.2,.17,.18), vec3(.56,.55,.53), vec3(1.,.99,.95));
-    c += vec3(1.,.63,.2)*ca*.6; c += vec3(1.,.9,.7)*pow(key,3.)*.8 + vec3(.45,.75,.95)*cool*.7;
-    c = mix(c, vec3(1.,.96,.86), max(E*.8, ridge*.5));
+    c = grad4(clamp(T*.74+env*.24-.08,0.,1.), vec3(.03,.035,.05), vec3(.13,.145,.18), vec3(.46,.49,.52), vec3(.95,.94,.9));
+    c += vec3(1.,.56,.14)*ca*.55; c += vec3(1.,.88,.66)*pow(key,4.)*.45 + vec3(.4,.72,.95)*cool*.45;
+    c = mix(c, vec3(1.,.94,.82), max(E*.62, ridge*.4)); c = 1.-exp(-c*1.75);   // comprime altas luces: el vidrio conserva detalle
   } else {
     float ten = smoothstep(.35,.9,sin((uv.x*1.6+uv.y+vn(uv*7.)*.35)*70.)*.5+.5);
     c = grad4(T, vec3(.035,.018,.02), vec3(.2,.12,.115), vec3(.52,.44,.4), vec3(.97,.94,.86));

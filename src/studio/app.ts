@@ -1,6 +1,6 @@
 import { H, STYLES, W, type Face, type Quad, type Source, type StyleId, type XF } from '../types.ts'
 import { pointerToComp, orientedSize, project, unproject, type Rot, type View } from '../geometry/project.ts'
-import { bounds, clamp, dist, type Box } from '../geometry/quad.ts'
+import { bounds, centroid, clamp, dist, type Box } from '../geometry/quad.ts'
 import { grip, manipulate, type Grip } from '../geometry/transform.ts'
 import { Director, uid, type Request } from '../scene/director.ts'
 import { calibrate, validateCalib, type ConfirmMode } from '../scene/gestures.ts'
@@ -10,7 +10,8 @@ import { ctx, make } from '../render/canvas.ts'
 import { DUR, DemoSource, SCENES, type DemoKind } from '../source/demo.ts'
 import { LiveSource } from '../source/live.ts'
 import { Pump, Task } from '../vision/vision.ts'
-import { MaskEdit, build, crop, seeds, segment, type Raw } from '../vision/cutout.ts'
+import { MaskEdit, build, crop, seeds, segment, type Cut, type Raw } from '../vision/cutout.ts'
+import type { Stroke2 } from '../vision/worker.ts'
 import { fitStyled, hasRealAlpha, roomTint } from '../vision/derive.ts'
 import { Recorder, type Clip } from '../recording/recorder.ts'
 import { Foley } from '../audio/foley.ts'
@@ -23,9 +24,10 @@ export type StyleFrom = 'library' | 'api'
 export type Note = { text: string; kind: 'info' | 'error'; at: number }
 type Drag = { kind: 'rect'; a: { x: number; y: number } } | { kind: 'layer'; g: Grip } | null
 const overlap = (a: Box, b: Box) => { const i = Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1])); return i / (a[2] * a[3] + b[2] * b[3] - i) }
-/** Miniatura para saber si el objeto encuadrado sigue siendo el mismo. */
-const thumb = (f: Bmp, b: Box) => { const c = make(12, 12), g = ctx(c, true); g.drawImage(f, b[0], b[1], b[2], b[3], 0, 0, 12, 12); return g.getImageData(0, 0, 12, 12).data }
-const alike = (a: Uint8ClampedArray, b: Uint8ClampedArray) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 48) n++; return n < a.length / 4 * .06 }
+const close = (a: Stroke2[], b: Stroke2[]) => a.length === b.length && a.every((s, i) => dist(s.pts[0], b[i].pts[0]) < .05)
+/** Miniatura del centro del recorte: dice si el objeto sigue siendo el mismo aunque los dedos se muevan en el borde. */
+const thumb = (f: Bmp, b: Box) => { const c = make(12, 12), g = ctx(c, true); g.drawImage(f, b[0] + b[2] * .24, b[1] + b[3] * .2, b[2] * .52, b[3] * .6, 0, 0, 12, 12); return g.getImageData(0, 0, 12, 12).data }
+const alike = (a: Uint8ClampedArray, b: Uint8ClampedArray) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 48) n++; return n < a.length / 4 * .1 }
 /** Coordina fuente, visión, toma, render y grabación. La interfaz solo llama métodos de aquí. */
 export class App {
   mode: Source = 'demo'; kind: DemoKind = 'planta'
@@ -36,7 +38,7 @@ export class App {
   rec = new Recorder(); countdown = 0; foley = new Foley(); recordAudio = false; mic: MediaStream | null = null
   cine = new Cinematic(); edits = new EditClient()
   hud = true; guides = false; styleFrom: StyleFrom = 'library'; reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  mask: MaskEdit | null = null; private raws = new Map<string, Raw>(); private pre: { raw: Raw; crop: Box; seen: number; thumb: Uint8ClampedArray } | null = null; private preBusy = false
+  mask: MaskEdit | null = null; private raws = new Map<string, Raw>(); private pre: { raw: Raw; crop: Box; seen: number; thumb: Uint8ClampedArray; strokes: Stroke2[]; cut: Promise<Cut> } | null = null; private preBusy = false
   notes: Note[] = []; onChange: () => void = () => {}; calibrating: { until: number; faces: Face[] } | null = null; calibrated = false
   fps = 0; p95 = 0; latency = 0; private times: number[] = []; private lastRaf = 0; private lat: { t: number } | null = null
   private drag: Drag = null; private lastWarn = ''; private runT0 = performance.now(); mirrorWithTool = false
@@ -78,7 +80,7 @@ export class App {
     if (this.mode === 'demo') { const f = this.demo.frame(t, this.scripted); p.background = c => c.drawImage(f, 0, 0, W, H); if (this.scripted) p.confirm = t > 1.4 && t < 1.77 ? clamp((t - 1.5) / .18) : 0 }
     else if (this.mode === 'cinematic') { if (!this.cine.ready) return this.blank(); p.background = c => this.cine.draw(c) }
     else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); p.background = c => this.live.draw(c, f) }
-    this.renderer.paint(p); this.foley.advance(d.take, t)
+    this.renderer.paint(p); this.rec.frame(); this.foley.advance(d.take, t)
     if (this.lat && t >= this.lat.t - .001) { this.latency = performance.now() - this.latAt; this.lat = null }
     this.measure(t0)
   }
@@ -122,7 +124,7 @@ export class App {
     this.closeVision(); this.visionState = 'cargando'; this.visionError = ''; this.onChange()
     const p = this.pump = new Pump(this.live.view, o => {
       if (this.calibrating && o.face) this.calibrating.faces.push(o.face)
-      const before = this.director.cues.length; this.director.observe(o); this.prepare(o.t)
+      const before = this.director.cues.length; this.director.observe(o); this.prepare(o.t); p.faceEvery = this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
       if (this.director.cues.length > before) this.mark(o.t)
     }, e => { this.visionError = e })
     this.seg = new Task('segment')
@@ -153,13 +155,13 @@ export class App {
   private prepare(t: number) {
     const d = this.director; if (d.state !== 'Armado' || !d.quad || !this.seg?.ready || this.preBusy) return
     const o = d.take.track.obs, a = o.at(-1), b = o.at(-6); if (!a?.left || !a.right || !b?.left || !b.right || dist(a.left[8], b.left[8]) + dist(a.right[8], b.right[8]) + dist(a.left[4], b.left[4]) + dist(a.right[4], b.right[4]) > 60) return
-    const src = d.quad.map(p => unproject(d.view, p)), [w, h] = orientedSize(d.view), bb = bounds(src), m = .12, x = clamp(bb[0] - bb[2] * m, 0, w) | 0, y = clamp(bb[1] - bb[3] * m, 0, h) | 0, box: Box = [x, y, (clamp(bb[0] + bb[2] * (1 + m), 0, w) | 0) - x, (clamp(bb[1] + bb[3] * (1 + m), 0, h) | 0) - y]
+    const src = d.quad.map(p => unproject(d.view, p)) as Quad, seedPx = unproject(d.view, centroid(d.quad)), [w, h] = orientedSize(d.view), bb = bounds(src), m = .12, x = clamp(bb[0] - bb[2] * m, 0, w) | 0, y = clamp(bb[1] - bb[3] * m, 0, h) | 0, box: Box = [x, y, (clamp(bb[0] + bb[2] * (1 + m), 0, w) | 0) - x, (clamp(bb[1] + bb[3] * (1 + m), 0, h) | 0) - y]
     // Codificar ocupa el procesador más de un segundo: solo se repite si cambió el encuadre o lo que hay dentro.
     const same = this.pre && overlap(this.pre.crop, box) > .88; if (same && t - this.pre!.seen < 2) return
     const frame = this.live.freeze(t); if (!frame) return
     if (same && alike(this.pre!.thumb, thumb(frame, this.pre!.crop))) { this.pre!.seen = t; return }
     const raw = crop(uid('pre'), frame, box, this.cleanFrame, roomTint(frame, d.view.mirror)); this.preBusy = true
-    createImageBitmap(raw.image).then(b => this.seg!.call('encode', { imageId: raw.id, bitmap: b }, [b])).then(() => { this.pre = { raw, crop: box, seen: t, thumb: thumb(frame, box) } }).catch(() => {}).finally(() => { this.preBusy = false })
+    createImageBitmap(raw.image).then(b => this.seg!.call('encode', { imageId: raw.id, bitmap: b }, [b])).then(() => { if (d !== this.director || !this.seg) return; const strokes = seeds({ cropPx: box, polygonPx: src, seedPx }), cut = segment(this.seg, raw, strokes); cut.catch(() => {}); this.pre = { raw, crop: box, seen: t, thumb: thumb(frame, box), strokes, cut } }).catch(() => {}).finally(() => { this.preBusy = false })
   }
   private async onCapture(l: LayerTake, t: number) {
     const d = this.director, id = l.capture.id; this.mark(t)
@@ -174,13 +176,15 @@ export class App {
     const frame = this.live.freeze(t)
     if (!frame) { d.cancel(t); return this.warn('El fotograma de ese gesto ya no estaba disponible. Vuelve a enmarcar.') }
     let raw: Raw; const p = this.pre
-    if (p && overlap(p.crop, l.capture.cropPx) > .85 && alike(p.thumb, thumb(frame, p.crop))) { raw = p.raw; d.reframe(l, p.crop) }
+    if (p && overlap(p.crop, l.capture.cropPx) > .8 && alike(p.thumb, thumb(frame, p.crop))) { raw = p.raw; d.reframe(l, p.crop) }
+    // El recorte ya se calculó mientras el marco estaba quieto: solo falta el gesto.
+    const early = raw! && p && close(p.strokes, seeds(l.capture)) ? p.cut : null
     raw ??= crop(uid('raw'), frame, l.capture.cropPx, this.cleanFrame, roomTint(frame, d.view.mirror)); this.pre = null
-    try { await this.cutLayer(l, raw, d) } catch (e) { this.warn('No se pudo separar el objeto: ' + (e as Error).message); d.cancel(this.now()) }
+    try { await this.cutLayer(l, raw, d, early) } catch (e) { this.warn('No se pudo separar el objeto: ' + (e as Error).message); d.cancel(this.now()) }
     this.onChange()
   }
-  private async cutLayer(l: LayerTake, raw: Raw, d: Director) {
-    const s = seeds(l.capture), c = await segment(this.seg, raw, s); if (d !== this.director) return
+  private async cutLayer(l: LayerTake, raw: Raw, d: Director, early: Promise<Cut> | null = null) {
+    const s = seeds(l.capture), c = await (early ?? segment(this.seg, raw, s)); if (d !== this.director) return
     this.raws.set(l.id, raw); const a = build(raw.id, raw, c)
     if (d.resolveCapture(l.capture.id, a, this.now())) { this.mask = new MaskEdit(raw, c.alpha, s); if (a.doubt) this.warn(a.doubt, 'info') }
   }
@@ -340,11 +344,12 @@ export class App {
     if (this.mode === 'cinematic') { this.warn('En Cinematic usa «Exportar»: procesa cada fotograma del archivo.', 'info'); return null }
     if (this.mode !== 'demo' && !this.live.active) { this.warn('Enciende la cámara antes de grabar.'); return null }
     if (this.scripted) { this.playing = false; this.demoT = 0 } else if (this.mode === 'creator') this.reset()
+    void this.rec.check(this.canvas)
     for (let n = 3; n > 0; n--) { this.countdown = n; this.onChange(); await new Promise(r => setTimeout(r, 1000)); if (!this.countdown) return null }
-    this.countdown = 0; if (this.scripted) { this.draw(); this.playing = true }
+    this.countdown = 0; if (this.scripted) this.draw()
     try {
       const audio = [this.recordAudio ? this.foley.track() : null, this.mic?.getAudioTracks()[0]?.clone() ?? null], mix = audio.filter(Boolean).length > 1 ? this.mixTracks(audio as MediaStreamTrack[]) : audio.find(Boolean) ?? null
-      const p = this.rec.start(this.canvas, [mix]); this.onChange(); const c = await p; audio.forEach(a => a?.stop()); this.onChange(); return c
+      const p = this.rec.start(this.canvas, [mix], 30, () => { if (this.scripted) { this.demoT = 0; this.playing = true } }); this.onChange(); const c = await p; audio.forEach(a => a?.stop()); this.onChange(); return c
     } catch (e) { this.warn((e as Error).message); this.playing = false; return null }
   }
   private mixTracks(t: MediaStreamTrack[]) { const c = new AudioContext(), o = c.createMediaStreamDestination(); t.forEach(k => c.createMediaStreamSource(new MediaStream([k])).connect(o)); return o.stream.getAudioTracks()[0] }

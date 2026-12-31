@@ -10,3 +10,5 @@ test-results/
 playwright-report/
 evidence/tmp/
 *.log
+evidence/revision-toma.png
+evidence/*.mp4

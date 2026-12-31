@@ -64,7 +64,7 @@ export class Pump {
         grab(LONG).then(b => this.hand.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => {
           if (gen !== this.gen) return
           this.stats.hand = this.stats.hand * .9 + r.ms * .1
-          this.out({ t, ...this.norm.hands(r.hands, t), face: t - this.lastFaceT < .3 ? this.lastFace : null })
+          this.out({ t, ...this.norm.hands(r.hands, t), face: t - this.lastFaceT < Math.max(.3, this.faceEvery * 1.6) ? this.lastFace : null })
         }).catch(e => this.fail(e.message)).finally(() => { this.hb = false })
       }
     }

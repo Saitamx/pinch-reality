@@ -113,7 +113,7 @@ export function mount(root: HTMLElement) {
   async function record() { const p = a.record(); refresh(); const c = await p; refresh(); if (c) review(c) }
   function review(c: Clip) {
     const vid = h('video', { src: c.url, controls: true, loop: true, autoplay: true, muted: true }), row = h('div', { class: 'row' }, btn('Descargar', () => { download(c.blob, c.name); c.saved = true }, { class: 'b pri' }), btn('Grabar otra', () => { takes.close(); void record() }), btn('Descartar', () => { if (c.saved || confirm('Esta toma no se ha descargado. ¿Descartarla?')) { a.rec.drop(c); takes.close() } }), btn('Cerrar', () => takes.close())), others = a.rec.clips.filter(x => x !== c)
-    takes.replaceChildren(h('h2', {}, c.name), vid, h('p', { class: 'note mono' }, `${c.w} × ${c.h} · ${c.seconds.toFixed(1)} s · ${c.mime} · ${(c.blob.size / 1e6).toFixed(1)} MB`), row, others.length ? h('div', { class: 'row' }, ...others.map(x => btn(x.name, () => review(x)))) : null as any); if (!takes.open) takes.showModal()
+    takes.replaceChildren(h('h2', {}, c.name), vid, h('p', { class: 'note mono' }, `${c.w} × ${c.h} · ${c.seconds.toFixed(1)} s · ${c.mime} · ${(c.blob.size / 1e6).toFixed(1)} MB`), row, ...(others.length ? [h('div', { class: 'row' }, ...others.map(x => btn(x.name, () => review(x))))] : [])); if (!takes.open) takes.showModal()
   }
   let exporting: AbortController | null = null
   async function render() {

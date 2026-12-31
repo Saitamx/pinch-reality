@@ -44,6 +44,6 @@
     "build:server": "tsc -p server/tsconfig.json",
     "start": "concurrently -k -n web,api \"vite preview\" \"node server/dist/main.js\"",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test --grep-invert @solo && playwright test --grep @solo --workers=1"
   }
 }
