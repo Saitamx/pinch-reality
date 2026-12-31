@@ -19,6 +19,12 @@ export function box(a: Float32Array, w: number, h: number, r: number, pass = 1) 
   }
   return a
 }
+/** La confianza del modelo no es opacidad: dentro del objeto puede dudar y aun así ser macizo. Separa dentro y fuera con un umbral propio de cada máscara. */
+export function solidify(a: Float32Array): Float32Array {
+  const H = new Uint32Array(100); let n = 0; for (const v of a) if (v > .15) { H[Math.min(99, v * 100 | 0)]++; n++ }
+  let k = 99, s = 0; while (k > 15 && (s += H[k]) < n * .2) k--
+  const c = clamp(k / 100 * .5, .22, .5), e = .1; return a.map(v => { const u = clamp((v - c + e) / (2 * e)); return u * u * (3 - 2 * u) })
+}
 /** Filtro guiado: ajusta el alfa a los bordes reales de la imagen. */
 export function guided(I: Float32Array, p: Float32Array, w: number, h: number, r: number, eps: number) {
   const mul = (a: Float32Array, b: Float32Array) => a.map((v, i) => v * b[i])

@@ -77,7 +77,7 @@ export class App {
   }
   draw() {
     const t0 = performance.now(), t = this.shown(), d = this.current(); if (!d) return this.blank()
-    const p: Paint = { background: () => {}, take: d.take, t, hud: this.hud, guides: this.guides && !this.rec.active, manual: d.manual ?? undefined, confirm: d.confirm.progress, tag: this.mode === 'demo' ? 'SIM' : undefined, reduced: this.reduced }
+    const p: Paint = { background: () => {}, take: d.take, t, hud: this.hud, guides: this.guides && !this.rec.active, manual: d.manual ?? undefined, confirm: d.confirm.progress, tag: this.mode === 'demo' ? 'SIM' : undefined, over: d.over ? { ...d.over, text: !this.rec.active } : undefined, reduced: this.reduced }
     if (this.mode === 'demo') { const f = this.demo.frame(t, this.scripted); p.background = c => c.drawImage(f, 0, 0, W, H); if (this.scripted) p.confirm = t > 1.4 && t < 1.77 ? clamp((t - 1.5) / .18) : 0 }
     else if (this.mode === 'cinematic') { if (!this.cine.ready) return this.blank(); p.background = c => this.cine.draw(c) }
     else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); p.background = c => this.live.draw(c, f); const fx = this.handFx; if (fx !== 'no') p.portal = c => this.portal.draw(c, this.portalQuads(d, t), fx, t) }
@@ -144,7 +144,7 @@ export class App {
       const before = this.director.cues.length; this.director.observe(o); this.prepare(o.t); p.faceEvery = this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
       if (this.director.cues.length > before) this.mark(o.t)
     }, e => { this.visionError = e })
-    p.onFace = (t, f) => { if (this.calibrating && f) this.calibrating.faces.push(f); const d = this.director, n = d.cues.length; d.faceFeed = true; d.see(t, f); if (d.cues.length > n) this.mark(t) }
+    p.onFace = (t, f) => { if (this.calibrating && f) this.calibrating.faces.push(f); const d = this.director, n = d.cues.length; d.faceFeed = d.handy = true; d.see(t, f); if (d.cues.length > n) this.mark(t) }
     this.seg = new Task('segment')
     const r = await Promise.allSettled([p.hand.boot(), p.face.boot(), this.seg.boot()]); if (this.pump !== p) return
     const bad = r.map((x, i) => x.status === 'rejected' ? ['manos', 'rostro', 'recorte'][i] + ': ' + x.reason.message : '').filter(Boolean)

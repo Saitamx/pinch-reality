@@ -23,4 +23,12 @@ test('guiño captura y el filtro cambia lo que hay dentro del marco', async ({ p
   const malos = await page.evaluate(() => { const p = window.studio.portal as any; return ['cyber', 'negativo', 'tono', 'aceite', 'termico', 'comic', 'glitch', 'pixel', 'vapor', 'rayosx', 'noir', 'matrix', 'solar', 'caricatura', 'vangogh', 'lapiz', 'caleido', 'borroso'].filter(f => !p.use(f)) }); expect(malos).toEqual([])
   await page.evaluate(() => { (window as any).ojo = [.62, .3] }); await page.waitForTimeout(320); await page.evaluate(() => { (window as any).ojo = [.1, .1] })
   await expect.poll(() => page.evaluate(() => window.studio.director.take.layers.length), { timeout: 3000 }).toBe(1)
+  // Con el recorte listo, una sola mano lo toma, lo arrastra y lo deja donde se suelta.
+  await expect.poll(() => page.evaluate(() => { const d = window.studio.director; d.accept(); return d.state }), { timeout: 20_000 }).toBe('Copia')
+  const desde = await page.evaluate(() => { const l = window.studio.director.active!, g = window as any; g.m = [l.home.x, l.home.y, 90]
+    window.studio.pump.norm.hands = () => { const [x, y, s] = g.m, h = Array.from({ length: 21 }, () => ({ x, y: y + 150 })); h[0] = { x, y: y + 260 }; h[5] = { x: x - 50, y: y + 150 }; h[17] = { x: x + 50, y: y + 150 }; h[8] = { x, y: y - s / 2 }; h[4] = { x, y: y + s / 2 }; for (const i of [12, 16, 20]) h[i] = { x, y: y - 40 }; return { left: h, right: null } }; return { x: l.home.x, y: l.home.y } })
+  const over = () => page.evaluate(() => window.studio.director.over?.held ?? null)
+  await expect.poll(over).toBe(false); await page.evaluate(() => { (window as any).m[2] = 38 }); await expect.poll(over).toBe(true)
+  for (let k = 1; k <= 6; k++) { await page.evaluate(k => { const m = (window as any).m; m[1] += 40; void k }, k); await page.waitForTimeout(70) } await page.waitForTimeout(200); await page.evaluate(() => { (window as any).m[2] = 110 })
+  await expect.poll(() => page.evaluate(() => window.studio.director.state)).toBe('Copia'); const y = await page.evaluate(() => window.studio.director.active!.keys.at(-1)!.xf.y); expect(Math.abs(y - desde.y - 240)).toBeLessThan(25)
 })

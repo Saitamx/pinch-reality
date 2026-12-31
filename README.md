@@ -45,6 +45,8 @@ Versión compilada: `npm run build` y luego `npm start`, en la misma dirección.
 
 Con las manos: índices y pulgares forman el marco, un guiño confirma, una pinza mueve y dos pinzas escalan y giran. Con ratón: arrastra un rectángulo, mueve la copia y usa la rueda para escalar (con Mayús, girar). Si el guiño no te acomoda, elige asentir o abrir la boca en «Confirmar con».
 
+**Tomar un recorte con la mano.** Aparece justo donde lo capturaste, encima del original. Pon una mano sobre él: el contorno celeste avisa que está al alcance. Junta índice y pulgar, o cierra la mano, y el contorno pasa a verde: ya lo tienes. Muévelo y separa los dedos para soltarlo; se queda ahí y puedes volver a tomarlo cuando quieras. Para enmarcar otro objeto, retira ambas manos un momento y vuelve con ellas abiertas. Un puño fuera de los recortes borra el activo.
+
 ## Efectos en las manos
 
 En Creator y Live, el marco de tus dedos transforma en vivo lo que encierra, también tu cara. Hay 18 filtros en el panel izquierdo; la tecla E pasa al siguiente. Si estiras además el medio, el anular o el meñique de ambas manos aparece otra banda, con el filtro que sigue en la lista. «Otro filtro al volver las manos» cambia el filtro cada vez que las retiras y regresas.

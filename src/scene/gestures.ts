@@ -1,7 +1,7 @@
 import type { Face, Hand, Pt, Quad } from '../types.ts'
 import { dist, mid, validQuad } from '../geometry/quad.ts'
 /** Detectores puros: reciben una observación con tiempo en segundos y no leen el reloj. */
-export const T = { frame: .3, winkMin: .14, winkMax: .5, lost: .15, rearm: .9, pinchIn: .28, pinchOut: .42, hold: .12, fade: .18, fist: .45, magnet: .04, nodDeg: 12, nodMax: .85, mouth: .4 }
+export const T = { frame: .3, winkMin: .14, winkMax: .5, lost: .15, rearm: .9, pinchIn: .28, pinchOut: .42, easyIn: .42, easyOut: .62, drop: .1, reach: 120, hold: .12, fade: .18, fist: .45, magnet: .04, nodDeg: 12, nodMax: .85, mouth: .4 }
 export type Calib = { openL: number; openR: number; pitch: number; jaw: number }
 export const NEUTRAL: Calib = { openL: .08, openR: .08, pitch: 0, jaw: .02 }
 
@@ -19,23 +19,26 @@ export class FrameDetector {
 /** Ancho de palma 5–17, con el largo 0–9 como respaldo cuando la mano está de canto. */
 export const palm = (h: Hand) => Math.max(dist(h[5], h[17]), .55 * dist(h[0], h[9]), 1)
 export const pinchPoint = (h: Hand): Pt => mid(h[4], h[8])
+export const curled = (h: Hand) => [8, 12, 16, 20].every(i => dist(h[i], h[0]) < dist(h[i - 2], h[0]) * .98) && dist(h[4], h[9]) < palm(h) * .9
 export class PinchDetector {
-  on = false; private seen = -1
+  on = false; private seen = -1; private off = NaN
   /** `null` = mano perdida: conserva el estado, no interpreta la pérdida como soltar. */
-  update(t: number, h: Hand | null): { on: boolean; lost: boolean } {
+  update(t: number, h: Hand | null, easy = false): { on: boolean; lost: boolean } {
     if (!h) return { on: this.on, lost: t - this.seen > T.hold }
     this.seen = t
     const r = dist(h[4], h[8]) / palm(h)
-    this.on = this.on ? r < T.pinchOut : r < T.pinchIn
+    if (!easy) { this.off = NaN; this.on = this.on ? r < T.pinchOut : r < T.pinchIn; return { on: this.on, lost: false } }
+    // Sobre un recorte basta acercar los dedos o cerrar la mano. Una lectura suelta con los dedos abiertos no lo deja caer.
+    const near = r < (this.on ? T.easyOut : T.easyIn) || curled(h)
+    if (near) { this.on = true; this.off = NaN } else if (this.on) { if (Number.isNaN(this.off)) this.off = t; if (t - this.off >= T.drop) { this.on = false; this.off = NaN } }
     return { on: this.on, lost: false }
   }
-  reset() { this.on = false }
+  reset() { this.on = false; this.off = NaN }
 }
 export class FistDetector {
   private since = NaN; private fired = false
   update(t: number, h: Hand | null, blocked: boolean) {
-    const curled = !!h && [8, 12, 16, 20].every(i => dist(h[i], h[0]) < dist(h[i - 2], h[0]) * .98) && dist(h[4], h[9]) < palm(h) * .9
-    if (!curled || blocked) { this.since = NaN; this.fired = false; return false }
+    if (!h || !curled(h) || blocked) { this.since = NaN; this.fired = false; return false }
     if (Number.isNaN(this.since)) this.since = t
     if (!this.fired && t - this.since >= T.fist) return this.fired = true
     return false

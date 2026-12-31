@@ -1,4 +1,4 @@
-import { H, W, type Capture, type Cue, type Face, type Observation, type Pt, type Quad, type Source, type StyleId, type XF } from '../types.ts'
+import { H, W, type Capture, type Cue, type Face, type Hand, type Observation, type Pt, type Quad, type Source, type StyleId, type XF } from '../types.ts'
 import { bounds, centroid, cropBox, inside, overlap, type Box } from '../geometry/quad.ts'
 import { grip, manipulate, place, type Grip } from '../geometry/transform.ts'
 import { cover, orientedSize, project, unproject, type View } from '../geometry/project.ts'
@@ -67,10 +67,33 @@ export class Director {
     if (!this.gestures || !this.confirm.update(t, f) || !this.gate.confirm) return
     this.confirmed = { t, used: this.state === 'Armado' }; if (this.confirmed.used) this.capture(t)
   }
+  /** Con cámara en vivo: cualquier recorte se puede tomar con la mano en cualquier momento. */
+  handy = false
+  /** Recorte que tiene una mano encima, y si está tomado. */
+  over: { id: string; held: boolean } | null = null
+  /** Recorte al alcance de un punto, con margen amplio. Entre varios gana el de centro más cercano. */
+  private reach(t: number, p: Pt) {
+    let r: LayerTake | null = null, best = Infinity
+    for (const l of this.take.layers) if (l.tRemoved === null && l.assets) { const xf = xfAt(l, t); if (!inside(p, this.box(l, xf, T.reach))) continue; const d = Math.hypot(p.x - xf.x, p.y - xf.y); if (d < best) { best = d; r = l } }
+    return r
+  }
+  private pinches(t: number, left: Hand | null, right: Hand | null) {
+    const busy = this.state === 'Recorte' || this.state === 'Corregir', framing = this.state === 'Buscar' || this.state === 'Armado'
+    if (!this.handy || busy) { this.over = null; return busy ? null : { a: this.pl.update(t, left), b: this.pr.update(t, right) } }
+    const held = this.state === 'Movimiento', la = left && this.reach(t, pinchPoint(left)), lb = right && this.reach(t, pinchPoint(right))
+    const a = this.pl.update(t, left, held || !!la && !framing), b = this.pr.update(t, right, held || !!lb && !framing)
+    if (held) return { a, b }
+    const l = a.on && la || b.on && lb || null; this.over = la || lb ? { id: (l ?? la ?? lb)!.id, held: false } : null
+    if (l && (this.state !== 'Copia' || l !== this.active)) {
+      if (l.fix) this.take.rearm.push(t)
+      this.take.activeId = l.id; this.state = 'Copia'; this.quad = this.manual = null; this.frame.since = NaN; this.grip = null; this.gripKey = ''
+    }
+    return { a, b }
+  }
   observe(o: Observation) {
     this.take.track.push(o)
     if (!this.gestures) return
-    const { t, left, right } = o, L = this.active
+    const { t, left, right } = o, P = this.handy ? this.pinches(t, left, right) : null, L = this.active
     if (this.state === 'Buscar' || this.state === 'Armado') {
       let q = left && right ? quadFrom(left, right) : null
       // Una detección fallida no desarma el marco: se conserva la última pose un instante.
@@ -91,20 +114,32 @@ export class Director {
     }
     if (!L || !L.assets) return
     if (t < this.gate.from || t > this.gate.to) return
-    const a = this.pl.update(t, left), b = this.pr.update(t, right)
+    if (this.handy && !P) return
+    const a = P?.a ?? this.pl.update(t, left), b = P?.b ?? this.pr.update(t, right)
     if (this.state === 'Movimiento' || this.state === 'Copia') this.move(t, L, a, b, left && pinchPoint(left), right && pinchPoint(right))
-    const busy = this.state === 'Movimiento'
+    const busy = this.state === 'Movimiento' || !!this.over
+    if (this.handy) {
+      if (this.state === 'Movimiento') this.over = { id: L.id, held: true }
+      // Un recorte ya movido queda donde se soltó. Al volver con las dos manos abiertas empieza otro marco.
+      else if (this.state === 'Copia' && L.tGrab !== null) {
+        if (left || right) this.handsGone = NaN; else if (Number.isNaN(this.handsGone)) this.handsGone = t; else if (t - this.handsGone > .6) this.gone = true
+        if (this.gone && left && right && !a.on && !b.on) { this.settle(t - .001, L, false); this.over = null; this.another(t); return }
+      }
+    }
     if (this.fl.update(t, left, busy) || this.fr.update(t, right, busy)) this.remove(t)
   }
-  private gone = false
+  private gone = false; private away = NaN
 
   private move(t: number, l: LayerTake, a: { on: boolean; lost: boolean }, b: { on: boolean; lost: boolean }, pa: Pt | null, pb: Pt | null) {
     // Mano perdida en plena manipulación: la capa espera quieta en su sitio.
     if (this.gripKey && (this.gripKey.includes('L') && !pa || this.gripKey.includes('R') && !pb)) {
       if (a.lost || b.lost) this.grip = null
+      // Si la mano no vuelve, el recorte queda suelto donde estaba.
+      if (this.handy) { if (Number.isNaN(this.away)) this.away = t; else if (t - this.away > 1) { this.pl.reset(); this.pr.reset(); this.release(t) } }
       return
     }
-    const near = (p: Pt | null) => !!p && inside(p, this.box(l, xfAt(l, t), 90))
+    this.away = NaN
+    const near = (p: Pt | null) => !!p && inside(p, this.box(l, xfAt(l, t), this.handy ? T.reach : 90))
     let key = (a.on && pa ? 'L' : '') + (b.on && pb ? 'R' : '')
     if (!this.gripKey && key.length === 1 && !near(key === 'L' ? pa : pb)) key = ''
     const pts = [key.includes('L') ? pa! : null, key.includes('R') ? pb! : null].filter((p): p is Pt => !!p)
@@ -127,7 +162,7 @@ export class Director {
     return place(xf, { x: (u - .5) * l.size[0], y: (b.y - .5) * l.size[1] })
   }
   private grab(t: number, l: LayerTake) {
-    this.save(l); this.from = xfAt(l, t); l.keys.push({ t, xf: this.from }); l.fix = null; l.tGrab = t
+    this.save(l); this.from = xfAt(l, t); l.keys.push({ t, xf: this.from }); l.fix = null; l.tGrab = t; this.gone = false; this.handsGone = NaN
     this.go('pinza'); this.log(t, 'tomar', l)
   }
   nearHome(l: LayerTake, t: number) {
@@ -137,7 +172,8 @@ export class Director {
   private release(t: number) {
     const l = this.active; this.grip = null; this.gripKey = ''
     if (!l || this.state !== 'Movimiento') return
-    if (this.nearHome(l, t)) this.settle(t, l, true)
+    // En vivo no hay imán: el recorte se queda justo donde lo dejas.
+    if (!this.handy && this.nearHome(l, t)) this.settle(t, l, true)
     else { this.go('soltar-lejos'); this.log(t, 'soltar', l) }
   }
   private settle(t: number, l: LayerTake, home: boolean) {

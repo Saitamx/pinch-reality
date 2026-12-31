@@ -9,7 +9,9 @@ import { C, TAU, ctx, glow, path, rgba, rnd, type Ctx } from './canvas.ts'
 import { Material } from './material.ts'
 import { drawGraph, nodeRects } from './graph.ts'
 
-export type Paint = { portal?: (c: Ctx) => void;
+export type Paint = { portal?: (c: Ctx) => void
+  /** Recorte al alcance de la mano o tomado por ella. */
+  over?: { id: string; held: boolean; text: boolean }
   /** Dibuja el fotograma ya orientado, en el espacio lógico. */
   background: (c: Ctx) => void
   take: Take; t: number
@@ -48,7 +50,7 @@ export class Renderer {
     const live = take.layers.filter(l => l.assets && visible(l, t))
     for (const l of live) this.under(c, l, t)
     for (const l of live) this.object(c, l, t, take.seed, !!p.reduced)
-    if (p.hud) this.hud(c, p)
+    if (p.hud) { this.hud(c, p); if (p.over) this.reachable(c, p, p.over) }
     this.mat.sweep()
   }
   progress(l: LayerTake, t: number) { const s = skinAt(l, t).to; return s ? ramp(t, s.at, s.at + CH.sweepDur) : 0 }
@@ -222,7 +224,7 @@ export class Renderer {
     }
     if (L.assets) {
       const waiting = L.gen?.status === 'pending', close = sk ? 1 - ease(ramp(t, sk.at + .75, sk.at + 1.3)) : waiting ? 1 : 1 - ease(ramp(t, L.tOpen + CH.sweep + .5, L.tOpen + CH.sweep + 1))
-      const vis = ease(ramp(t, L.tOpen - .28, L.tOpen + .08)) * (moving && !sk ? .5 : 1) * close
+      const vis = ease(ramp(t, L.tOpen - .28, L.tOpen + .08)) * (moving && !sk ? .5 : 1) * (moving && p.tag !== 'SIM' ? 1 - ease(ramp(dist(xf, L.home), 30, 180)) : 1) * close
       if (vis > .003) drawGraph(c, L, t, vis, p.tag, text)
       this.travel(c, L, t, xf)
       // Haz de salida: asciende al objeto y enciende la hoja superior.
@@ -231,6 +233,19 @@ export class Renderer {
         const pts = [a0, a1, { x: lerp(o[1].x, top.x, .2) + 40, y: a1.y }, { x: o[1].x + 40, y: top.y + 8 }, { x: top.x, y: top.y + 8 }], e = ease(ramp(t, sk.at - .28, sk.at + .04)), tail = ease(ramp(t, sk.at + .05, sk.at + .45)); this.beam(c, pts, tail, e)
       }
     }
+  }
+  /** La mano está sobre el recorte: contorno que respira. Al tomarlo se enciende y queda firme. */
+  private reachable(c: Ctx, p: Paint, v: NonNullable<Paint['over']>) {
+    const L = p.take.layers.find(l => l.id === v.id); if (!L?.assets || !visible(L, p.t)) return
+    const xf = xfAt(L, p.t), b = .6 + .4 * Math.sin(p.t * 7), q = this.outline(L, xf, v.held ? 34 : 40 + 8 * b), col = v.held ? C.lime : C.cyan
+    c.save(); c.lineJoin = 'round'; c.globalCompositeOperation = 'lighter'; path(c, q, true)
+    for (const [w, a] of [[30, .1], [16, .18], [7, .34]]) { c.strokeStyle = rgba(col, a * (v.held ? 1.3 : b)); c.lineWidth = w; c.stroke() }
+    c.globalCompositeOperation = 'source-over'; if (!v.held) c.setLineDash([22, 14]); c.lineDashOffset = -p.t * 60; c.strokeStyle = rgba(col, .95); c.lineWidth = v.held ? 5 : 3; c.stroke(); c.setLineDash([])
+    if (v.text) {
+      const s = v.held ? 'LO TIENES' : 'JUNTA LOS DEDOS', top = Math.min(...q.map(o => o.y)), w = v.held ? 210 : 330, x = clamp((q[0].x + q[1].x + q[2].x + q[3].x) / 4, 40 + w / 2, 900 - w / 2), y = clamp(top - 26, 330, 1560)
+      c.fillStyle = col; path(c, [{ x: x - w / 2, y: y - 38 }, { x: x + w / 2, y: y - 38 }, { x: x + w / 2 - 12, y: y + 12 }, { x: x - w / 2, y: y + 12 }], true); c.fill(); text(c, s, x - 4, y, 30, C.coal, 'center', 600, .04)
+    }
+    c.restore()
   }
   private beam(c: Ctx, p: Pt[], a: number, b: number) {
     const L = p.slice(1).map((q, i) => dist(q, p[i])), S = L.reduce((x, y) => x + y, 0), at = (d: number) => { for (let i = 0; i < L.length; i++) { if (d <= L[i]) return lerpPt(p[i], p[i + 1], d / (L[i] || 1)); d -= L[i] } return p[p.length - 1] }

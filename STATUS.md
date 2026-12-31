@@ -37,9 +37,13 @@ La latencia no incluye el tiempo de detectar el guiño. Con batería baja, el mi
 
 Con cámara real el guiño no capturaba. Adelantar el recorte ocupaba la gráfica y dejaba la detección sin responder entre 1,5 y 2 segundos, justo después de formar el marco. Ahora el recorte espera al gesto cuando hay un rostro a la vista: el guiño es confiable y el recorte tarda más. Además el detector acepta guiños sostenidos o con el otro ojo entrecerrado, y una detección fallida ya no desarma el marco. Falta confirmarlo con una persona guiñando.
 
+## Tomar recortes con la mano
+
+En vivo, el agarre acepta una pinza imperfecta o la mano cerrada, con 120 px de margen, y una lectura suelta no lo deja caer. No hay imán hacia el origen: el recorte queda donde se suelta y se puede volver a tomar. El interior de la máscara ahora es sólido; antes la duda del modelo sobre personas se veía como transparencia. Probado con manos simuladas; falta con una mano real.
+
 ## Pruebas
 
-- `npm test`: 71 de 71.
+- `npm test`: 77 de 77.
 - `npm run test:e2e`: 25 de 25 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
 - `npm run build`: correcto.
 
