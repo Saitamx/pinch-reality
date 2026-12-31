@@ -1,7 +1,7 @@
 import type { Face, Hand, Pt, Quad } from '../types.ts'
 import { dist, mid, validQuad } from '../geometry/quad.ts'
 /** Detectores puros: reciben una observación con tiempo en segundos y no leen el reloj. */
-export const T = { frame: .3, winkMin: .14, winkMax: .5, lost: .15, rearm: .9, pinchIn: .28, pinchOut: .42, easyIn: .42, easyOut: .62, drop: .1, reach: 120, hold: .12, fade: .18, fist: .45, magnet: .04, nodDeg: 12, nodMax: .85, mouth: .4 }
+export const T = { frame: .3, winkMin: .14, winkMax: .5, lost: .15, rearm: .9, pinchIn: .28, pinchOut: .42, easyIn: .42, easyOut: .62, drop: .1, reach: 120, hold: .12, fade: .18, fist: .45, magnet: .04, nodDeg: 12, nodMax: .85, mouth: .4, still: 1.8, move: 46 }
 export type Calib = { openL: number; openR: number; pitch: number; jaw: number }
 export const NEUTRAL: Calib = { openL: .08, openR: .08, pitch: 0, jaw: .02 }
 
@@ -44,7 +44,7 @@ export class FistDetector {
     return false
   }
 }
-export type ConfirmMode = 'wink' | 'nod' | 'mouth'
+export type ConfirmMode = 'wink' | 'nod' | 'mouth' | 'still'
 /** Una sola vía de confirmación activa. Exige volver a neutral y 900 ms antes de rearmar. */
 export class ConfirmDetector {
   mode: ConfirmMode = 'wink'; calib: Calib = NEUTRAL
@@ -54,9 +54,22 @@ export class ConfirmDetector {
   private t0 = 0; private side: 'L' | 'R' = 'L'; private last = -9; private seen = -9
   reset() { this.st = 'spent'; this.progress = 0 }
   update(t: number, f: Face | null): boolean {
+    if (this.mode === 'still') { // el guiño también vale, sin tocar la cuenta del cuadro
+      if (!f) { if (t - this.seen > T.lost) this.st = 'spent'; return false }
+      const p = this.progress; this.seen = t; const ok = this.wink(t, f); if (!ok) this.progress = p; return ok
+    }
     if (!f) { if (t - this.seen > T.lost) this.reset(); return false }
     this.seen = t
     return this.mode === 'wink' ? this.wink(t, f) : this.pulse(t, f)
+  }
+  private pose: { q: Quad; t: number; seen: number } | null = null
+  /** Sin rostro ni teclado: mantener el cuadro quieto. Un movimiento amplio reinicia la espera. */
+  still(t: number, q: Quad | null): boolean {
+    if (this.mode !== 'still') return false
+    if (!q) { this.pose = null; this.progress = 0; return false }
+    const p = this.pose; if (!p || t < p.t || t - p.seen > .4 || Math.max(...q.map((c, i) => dist(c, p.q[i]))) > T.move) { this.pose = { q, t, seen: t }; this.progress = 0; return false }
+    p.seen = t; this.progress = Math.min(1, (t - p.t) / T.still); if (this.progress < 1) return false
+    this.pose = null; this.progress = 0; return true
   }
   private fire(t: number) { this.st = 'spent'; this.last = t; this.progress = 0; return true }
   /** Cierre de cada ojo respecto de su apertura habitual, 0…1. Lo usa también el medidor del inspector. */
@@ -71,14 +84,14 @@ export class ConfirmDetector {
     if (this.st === 'spent') { if (l < .4 && r < .4 && Math.abs(l - r) < .25 && t - this.last > T.rearm) this.st = 'neutral'; return false }
     if (this.st === 'neutral') {
       // Al guiñar, el otro ojo casi siempre se entrecierra: manda la diferencia, no que siga del todo abierto.
-      if (Math.max(l, r) > .45 && Math.abs(l - r) > .28) { this.st = 'closed'; this.t0 = t; this.side = l > r ? 'L' : 'R' }
+      if (Math.max(l, r) > .38 && Math.abs(l - r) > .23) { this.st = 'closed'; this.t0 = t; this.side = l > r ? 'L' : 'R' }
       else if (l > .5 && r > .5) this.st = 'spent'
       return false
     }
     const c = this.side === 'L' ? l : r, o = this.side === 'L' ? r : l, dt = t - this.t0
     this.progress = Math.min(1, dt / T.winkMin)
-    if (c < .4) return dt >= T.winkMin - 1e-6 ? this.fire(t) : (this.reset(), false)
-    if (c - o < .15) { this.reset(); return false }
+    if (c < .3) return dt >= T.winkMin - 1e-6 ? this.fire(t) : (this.reset(), false)
+    if (c - o < .12) { this.reset(); return false }
     return dt >= T.winkMax - 1e-6 ? this.fire(t) : false // un guiño sostenido también confirma
   }
   private pulse(t: number, f: Face) {

@@ -102,8 +102,10 @@ export class Director {
       this.quad = q ?? this.manual
       if (ready && this.state === 'Buscar') this.go('marco')
       if (!ready && this.state === 'Armado') this.go('marco-perdido')
+      if (left && right && this.state === 'Armado' && this.quad) this.stable = { q: this.quad, t }
     }
     if (!this.faceFeed) this.see(t, o.face)
+    if (this.confirm.still(t, this.state === 'Armado' && !this.manual ? this.quad : null) && this.gate.confirm) { this.confirmed = { t, used: true }; this.capture(t); return }
     if (this.state === 'Fijo') {
       // Para enmarcar otro objeto hay que retirar las manos. Así el cierre queda limpio.
       if (left || right) this.handsGone = NaN
@@ -184,6 +186,12 @@ export class Director {
   }
 
   // ── Órdenes ────────────────────────────────────────────────
+  private stable: { q: Quad; t: number } | null = null
+  /** Para capturar con el teclado hay que bajar una mano: el último cuadro firme sigue valiendo unos segundos. */
+  captureLast(t: number): LayerTake | null {
+    const s = this.stable; if (this.state !== 'Buscar' || this.manual || !s || t - s.t > 3 || t < s.t - .3) return null
+    this.quad = s.q; this.state = 'Armado'; const l = this.capture(t); if (!l) { this.state = 'Buscar'; this.quad = null } return l
+  }
   capture(t: number): LayerTake | null {
     const q = this.quad ?? this.manual
     if (!q || (this.state !== 'Armado' && !(this.state === 'Buscar' && this.manual))) return null
@@ -204,7 +212,7 @@ export class Director {
     }
     this.save(l, null)
     this.take.layers.push(l); this.take.activeId = l.id; this.manual = null; this.seed = null
-    this.state = 'Recorte'; this.pl.reset(); this.pr.reset(); this.log(t, 'captura', l)
+    this.state = 'Recorte'; this.stable = null; this.pl.reset(); this.pr.reset(); this.log(t, 'captura', l)
     this.hooks.onCapture(l, t)
     return l
   }
@@ -215,7 +223,7 @@ export class Director {
     // Si el recorte tarda, la red espera y conserva su coreografía completa.
     if (!l.assets && t !== undefined) l.tOpen = Math.max(l.tOpen, t + .4)
     l.assets = a; l.capture.anchorUV = a.base
-    if (l.id === this.take.activeId && (this.state === 'Recorte' || this.state === 'Corregir')) this.state = a.doubt ? 'Corregir' : 'Copia'
+    if (l.id === this.take.activeId && (this.state === 'Recorte' || this.state === 'Corregir')) this.state = a.doubt && !this.handy ? 'Corregir' : 'Copia' // con las manos en escena nadie puede pulsar «Aceptar»
     return true
   }
   /** Reemplaza el recorte por otro ya preparado, antes de tener alfa. */

@@ -4,7 +4,7 @@ import { drawCover, pointerToComp, orientedSize, project, unproject, type Rot, t
 import { bounds, centroid, clamp, dist, type Box } from '../geometry/quad.ts'
 import { grip, manipulate, type Grip } from '../geometry/transform.ts'
 import { Director, uid, type Request } from '../scene/director.ts'
-import { calibrate, palm, validateCalib, type ConfirmMode } from '../scene/gestures.ts'
+import { NEUTRAL, calibrate, palm, validateCalib, type ConfirmMode } from '../scene/gestures.ts'
 import { Track, xfAt, type Bmp, type LayerTake, type Styled } from '../scene/take.ts'
 import { Renderer, type Paint } from '../render/renderer.ts'
 import { ctx, make, type Ctx } from '../render/canvas.ts'
@@ -83,7 +83,7 @@ export class App {
   }
   draw() {
     const t0 = performance.now(), t = this.shown(), d = this.current(); if (!d) return this.blank()
-    const p: Paint = { background: () => {}, take: d.take, t, hud: this.hud, guides: this.guides && !this.rec.active, manual: d.manual ?? undefined, confirm: d.confirm.progress, tag: this.mode === 'demo' ? 'SIM' : undefined, over: d.over ? { ...d.over, text: !this.rec.active } : undefined, reduced: this.reduced }
+    const p: Paint = { background: () => {}, take: d.take, t, hud: this.hud, guides: this.guides && !this.rec.active, manual: d.manual ?? undefined, confirm: d.confirm.progress, count: d.confirm.mode === 'still' && d.confirm.progress > .02 && !this.rec.active ? Math.ceil(3 * (1 - d.confirm.progress)) : 0, tag: this.mode === 'demo' ? 'SIM' : undefined, over: d.over ? { ...d.over, text: !this.rec.active } : undefined, reduced: this.reduced }
     if (this.mode === 'demo') { const f = this.demo.frame(t, this.scripted); p.background = c => c.drawImage(f, 0, 0, W, H); if (this.scripted) p.confirm = t > 1.4 && t < 1.77 ? clamp((t - 1.5) / .18) : 0 }
     else if (this.mode === 'cinematic') { if (!this.cine.ready) return this.blank(); p.background = c => this.cine.draw(c) }
     else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); const pn = performance.now(); if (f !== this.lastFrame) { this.lastFrame = f; this.seenAt.push(pn); while (pn - this.seenAt[0] > 3000) this.seenAt.shift() } this.lastPaint = pn; p.background = c => this.live.draw(c, f); const fx = this.handFx; if (fx !== 'no') p.portal = c => { if (fx === 'invisible') this.fitPlate(c); this.portal.draw(c, this.portalQuads(d, t), fx, t) } }
@@ -169,7 +169,11 @@ export class App {
     this.kind = k; if (this.demo.kind !== k) this.demo = new DemoSource(k)
     this.demoT = 0; this.runT0 = performance.now(); this.director = k === 'tres' ? this.fresh(demoView, 'demo') : buildDemo(this.demo); this.onChange()
   }
-  async startCamera(id?: string, opened: () => void = () => {}) { await this.startLive(async () => { await this.live.camera(id); opened() }) }
+  private camId: string | undefined
+  async startCamera(id?: string, opened: () => void = () => {}) {
+    try { this.director.confirm.mode = (localStorage.getItem('re.confirmar') as ConfirmMode | null) ?? 'still' } catch { this.director.confirm.mode = 'still' } // con las dos manos ocupadas, el cuadro quieto es lo más simple
+    if (id !== this.camId) { this.camId = id; this.director.confirm.calib = NEUTRAL; this.calibrated = false } // cada cámara ve los ojos distinto
+    await this.startLive(async () => { await this.live.camera(id); opened() }) }
   async openClip(f: Blob) { await this.startLive(() => this.live.file(f)) }
   private async startLive(open: () => Promise<void>) {
     if (this.mode === 'demo' || this.mode === 'cinematic') this.setMode('creator')
@@ -204,7 +208,7 @@ export class App {
     this.calibrating = { until: performance.now() + 2000, faces: [] }; this.onChange()
     setTimeout(() => { const f = this.calibrating?.faces ?? []; this.calibrating = null; const c = calibrate(f), bad = validateCalib(c, f.length); if (bad) this.warn(bad); else { this.director.confirm.calib = c; this.calibrated = true; this.warn('Rostro calibrado. Ya puedes ensayar el gesto.', 'info') } this.onChange() }, 2050)
   }
-  setConfirm(m: ConfirmMode) { this.director.confirm.mode = m; this.director.confirm.reset(); this.onChange() }
+  setConfirm(m: ConfirmMode) { try { localStorage.setItem('re.confirmar', m) } catch { /* sin almacenamiento */ } this.director.confirm.mode = m; this.director.confirm.reset(); this.onChange() }
 
   // ── Captura ───────────────────────────────────────────────
   private mark(t: number) { this.lat = { t }; this.latAt = performance.now() }
@@ -233,7 +237,7 @@ export class App {
     const z = this.zone(l.capture.cropPx), hits = this.mode === 'creator' ? match(this.scene.props, z) : []
     if (hits.length > 1) { this.candidates = { layer: l, props: hits }; this.warn('Hay dos objetos registrados en esa zona. Elige uno en el inspector.', 'info') }
     if (hits.length === 1) return this.useProp(l, hits[0])
-    const frame = this.live.freeze(t)
+    const frame = this.live.freeze(t) ?? (this.live.ring[0] ? this.live.freeze(this.live.ring[0].t) : null) // si la detección tardó, sirve el cuadro más antiguo que queda
     if (!frame) { d.cancel(t); return this.warn('El fotograma de ese gesto ya no estaba disponible. Vuelve a enmarcar.') }
     let raw: Raw; const p = this.pre
     if (p && overlap(p.crop, l.capture.cropPx) > .8 && alike(p.thumb, thumb(frame, p.crop))) { raw = p.raw; d.reframe(l, p.crop) }
@@ -349,7 +353,7 @@ export class App {
   // ── Órdenes ───────────────────────────────────────────────
   confirm() {
     const d = this.director; if (this.scripted) { this.toggle(); return } if (this.mode === 'cinematic') { this.cine.playing = !this.cine.playing; return this.onChange() }
-    const t = this.shown(); if (d.state === 'Armado' || d.manual) { if (!d.capture(t)) this.warn('El marco todavía no es válido. Ábrelo un poco más.', 'info') } else if (d.state === 'Corregir') d.accept(); else if (d.state === 'Buscar') this.warn(this.hands ? 'Forma un marco con índices y pulgares.' : 'Arrastra un rectángulo alrededor del objeto.', 'info'); this.onChange()
+    const t = this.shown(); if (d.captureLast(t)) { /* el último cuadro firme */ } else if (d.state === 'Armado' || d.manual) { if (!d.capture(t)) this.warn('El marco todavía no es válido. Ábrelo un poco más.', 'info') } else if (d.state === 'Corregir') d.accept(); else if (d.state === 'Recorte') this.warn('Ya capturé. Estoy separando el recorte, tarda unos segundos.', 'info'); else if (['Copia', 'Movimiento', 'Fijo'].includes(d.state)) this.warn('No capturé: ya hay un recorte en escena. Pulsa N para enmarcar otro.', 'info'); else if (d.state === 'Buscar') this.warn(this.hands ? 'No capturé: todavía no hay un cuadro. Fórmalo con índices y pulgares hasta que diga que está listo.' : 'Arrastra un rectángulo alrededor del objeto.', 'info'); this.onChange()
   }
   fix() { if (this.scripted) return; this.director.fixHere(this.now()); this.onChange() }
   remove() { if (this.scripted) return; const g = this.director.active?.gen; if (g?.status === 'pending') this.edits.cancel(g.requestId); this.director.remove(this.now()); this.mask = null; this.onChange() }

@@ -1,5 +1,5 @@
 import { H, W } from '../types.ts'
-import { drawCover, drawOriented, orientedSize, type Rot, type View } from '../geometry/project.ts'
+import { drawCover, drawOriented, orientedSize, type Rot, type View, visible } from '../geometry/project.ts'
 import { ctx, make, type Ctx } from '../render/canvas.ts'
 import type { Bmp } from '../scene/take.ts'
 export type Frame = { t: number; bmp: ImageBitmap }
@@ -66,9 +66,9 @@ export class LiveSource {
   /** Copia reducida y orientada para un worker. */
   async reduced(t: number, long: number): Promise<ImageBitmap> {
     const f = this.exact(t) ?? this.at(t); if (!f) throw new Error('sin fotograma')
-    const [w, h] = orientedSize(this.view), k = Math.min(1, long / Math.max(w, h))
-    if (!this.view.rot) return createImageBitmap(f.bmp, { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: 'low' })
-    const c = new OffscreenCanvas(Math.round(w * k), Math.round(h * k)), g = c.getContext('2d')!; g.scale(k, k); drawOriented(g, f.bmp, this.view); return c.transferToImageBitmap()
+    const [x, y, w, h] = visible(this.view), k = Math.min(1, long / Math.max(w, h))
+    if (!this.view.rot) return createImageBitmap(f.bmp, x, y, w, h, { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: 'low' })
+    const c = new OffscreenCanvas(Math.round(w * k), Math.round(h * k)), g = c.getContext('2d')!; g.scale(k, k); g.translate(-x, -y); drawOriented(g, f.bmp, this.view); return c.transferToImageBitmap()
   }
   /** Copia inmutable, orientada y sin espejo, del fotograma asociado a `t`. Si la fuente está en pausa, el último sigue siendo el que se ve. */
   freeze(t: number): Bmp | null {

@@ -16,7 +16,7 @@ export type Paint = { portal?: (c: Ctx) => void
   background: (c: Ctx) => void
   take: Take; t: number
   hud: boolean; guides: boolean
-  manual?: Quad | null; confirm?: number; tag?: string; reduced?: boolean
+  manual?: Quad | null; confirm?: number; /** Cuenta visible antes de capturar con el cuadro quieto. */ count?: number; tag?: string; reduced?: boolean
 }
 const MONO = '"IBM Plex Mono", ui-monospace, Consolas, monospace'
 export function text(c: Ctx, s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'left', weight = 600, track = .04) {
@@ -181,7 +181,7 @@ export class Renderer {
     const q = l && r ? quadFrom(l.h, r.h) : p.manual ?? null, a = l && r ? Math.min(l.a, r.a) : 1
     for (const s of [l, r]) if (s) for (const th of [false, true]) this.threads(c, s.h[th ? 4 : 8], s.h, th, s.a)
     if (q && (p.manual === q || validQuad(q, W * H, .004))) {
-      if (!p.portal) this.box(c, q, p.manual === q ? 1 : 0, a); const ce = mid(mid(q[0], q[2]), mid(q[1], q[3])), pr = p.confirm ?? 0; this.reticle(c, ce, 30 - 8 * pr, pr, a)
+      if (!p.portal) this.box(c, q, p.manual === q ? 1 : 0, a); const ce = mid(mid(q[0], q[2]), mid(q[1], q[3])), pr = p.confirm ?? 0; this.reticle(c, ce, 30 - 8 * pr, pr, a); if (p.count) { c.save(); c.globalAlpha = a; c.font = '700 190px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 14; c.lineJoin = 'round'; c.strokeStyle = 'rgba(11,18,18,.75)'; c.fillStyle = '#D6FF4B'; c.strokeText(String(p.count), ce.x, ce.y); c.fillText(String(p.count), ce.x, ce.y); c.restore() }
     }
     for (const s of [l, r]) if (s) { c.save(); c.globalAlpha *= s.a; for (const i of [8, 4]) this.anchor(c, s.h[i]); c.restore() }
     if (!l && !r && p.manual) for (const o of p.manual) this.anchor(c, o, .8)

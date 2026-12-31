@@ -41,9 +41,10 @@ export function mount(root: HTMLElement) {
     await a.startCamera(cam.value || undefined, () => void devices().then(() => { if (blind && cam.value && a.live.settings?.deviceId !== cam.value) void a.startCamera(cam.value) }))
   }
   // Con la cámara encendida, elegir otra en la lista la cambia al instante.
+  root.addEventListener('change', e => { if ((e.target as HTMLElement).tagName === 'SELECT') (e.target as HTMLElement).blur() })
   cam.onchange = () => { try { localStorage.setItem(KEY, cam.value ? cam.selectedOptions[0].text : '') } catch { /* sin almacenamiento */ } if (a.live.stream) void openCam() }
   const rot = h('select', { onchange: () => a.setView({ rot: +rot.value as Rot }) }, ...[0, 90, 180, 270].map(r => h('option', { value: String(r) }, r + '°'))), mir = h('input', { type: 'checkbox', onchange: () => a.setView({ mirror: mir.checked }) })
-  const fx = h('input', { type: 'range', min: '0', max: '1', step: '.01', onchange: () => a.setView({ fx: +fx.value }) }), conf = h('select', { onchange: () => a.setConfirm(conf.value as ConfirmMode) }, h('option', { value: 'wink' }, 'Guiño'), h('option', { value: 'nod' }, 'Asentir'), h('option', { value: 'mouth' }, 'Boca abierta')), cal = btn('Calibrar rostro', () => a.calibrate())
+  const fx = h('input', { type: 'range', min: '0', max: '1', step: '.01', onchange: () => a.setView({ fx: +fx.value }) }), conf = h('select', { onchange: () => a.setConfirm(conf.value as ConfirmMode) }, h('option', { value: 'wink' }, 'Guiño'), h('option', { value: 'still' }, 'Cuadro quieto'), h('option', { value: 'nod' }, 'Asentir'), h('option', { value: 'mouth' }, 'Boca abierta')), cal = btn('Calibrar rostro', () => a.calibrate())
   const camSec = sec('Fuente', cam, camNote, find, h('div', { class: 'row' }, start, btn('Abrir clip', async () => { const f = await pickFile('video/*'); if (f) await a.openClip(f) })), info, field('Giro', rot), field('Espejo', mir), field('Centro horizontal', fx), field('Confirmar con', conf), cal)
   const handFx = h('div', { class: 'fx', role: 'group', 'aria-label': 'Efecto en las manos' }, ...[...FX, { id: 'no' as const, name: 'Sin efecto' }].map(f => { const b = h('button', { type: 'button', onclick: () => { a.handFx = f.id; if (f.id === 'invisible' && !a.hasPlate && !a.cloak) void a.capturePlate(); refresh() } }, f.name); b.dataset.f = f.id; return b })), cloak = btn('Capturar fondo vacío', () => void a.capturePlate()), shuf = h('input', { type: 'checkbox', onchange: () => { a.fxShuffle = shuf.checked } }), fxSec = sec('Efecto en las manos', handFx, field('Otro filtro al volver las manos', shuf), cloak, h('p', { class: 'note' }, 'Invisible: deja la cámara fija, sal de la escena y espera los tres avisos. Después, lo que encierres con las manos muestra lo que hay detrás.'), h('p', { class: 'note' }, 'Aparece dentro del marco de tus dedos. Estira también el medio, el anular o el meñique de ambas manos para sumar bandas. La tecla E cambia el efecto.'))
   const clean = h('canvas', { width: 72, height: 128 }), present = h('canvas', { width: 72, height: 128 }), props = h('ul', { class: 'props' }), impStyle = h('select', { 'aria-label': 'Estilo de la variante' }, ...STYLES.map(s => h('option', { value: s.id }, s.name)))
@@ -91,7 +92,7 @@ export function mount(root: HTMLElement) {
   }
   /** Qué falta para capturar, en el orden en que la persona puede resolverlo. */
   function guide(st: string) {
-    const d = a.director, o = d.take.track.obs.at(-1), c = d.confirmed, wink = d.confirm.mode === 'wink', g = wink ? 'guiño' : 'gesto'
+    const d = a.director, o = d.take.track.obs.at(-1), c = d.confirmed, wink = d.confirm.mode === 'wink' || d.confirm.mode === 'still', g = wink ? 'guiño' : 'gesto'
     if (a.visionState === 'cargando') return 'Cargando la detección de manos y rostro. Tarda unos segundos.'
     if (c && !c.used && a.now() - c.t < 3) return st === 'Buscar' ? `Vi tu ${g}, pero falta el marco de manos.` : `Vi tu ${g}. Ya hay un objeto capturado: pulsa X para repetir o N para otro.`
     if (a.cloak) return a.cloak === 'sal' ? 'Sal de la escena. La cuenta parte cuando ya no te vea.' : 'Guardando el fondo vacío. No entres todavía.'
@@ -100,12 +101,13 @@ export function mount(root: HTMLElement) {
     if (st === 'Movimiento') return 'Lo tienes. Con la otra mano pellizcada lo agrandas y giras.'
     if (st === 'Fijo') return 'Objeto fijado. Puedes volver a tomarlo con la mano.'
     if (st === 'Buscar' && !d.manual) { if (!o?.left && !o?.right) return 'No veo tus manos. Aléjate un poco y muéstralas completas.'; if (!o.left || !o.right) return 'Veo una sola mano. Muestra las dos separadas.'; if (pieces([o.left[8], o.right[8], o.right[4], o.left[4]]).x) return 'Cuadro girado en dos triángulos. Endereza las manos para capturar.'; return 'Veo tus manos. Abre índices y pulgares hasta formar un rectángulo.' }
+    if (st === 'Armado' && d.confirm.mode === 'still') return 'Cuadro listo. Mantenlo quieto y se captura solo.'
     if (st === 'Armado' && !o?.face) return 'El marco está listo, pero no veo tu rostro. Despéjalo o pulsa Espacio.'
     return st === 'Armado' && !wink ? 'El marco está listo. Haz el gesto o pulsa Espacio.' : HINT[st][0]
   }
   let sensesKey = ''
   function senses(on: boolean) {
-    const d = a.director, o = d.take.track.obs.at(-1), wink = d.confirm.mode === 'wink'; show(seen, on); show(eyes, on && wink && !!o?.face); if (!on) return
+    const d = a.director, o = d.take.track.obs.at(-1), wink = d.confirm.mode === 'wink' || d.confirm.mode === 'still'; show(seen, on); show(eyes, on && wink && !!o?.face); if (!on) return
     const k = [!!o?.left && !!o?.right, !!o?.face, d.state === 'Armado'], key = k.join(); if (key !== sensesKey) { sensesKey = key; seen.replaceChildren(...['Manos', 'Rostro', 'Marco'].map((n, i) => h('span', { class: k[i] ? 'on' : '' }, n))) }
     const e = d.confirm.eyes; eyeL.value = Math.max(0, Math.min(1, e.l)); eyeR.value = Math.max(0, Math.min(1, e.r))
   }

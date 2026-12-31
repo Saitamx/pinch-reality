@@ -1,5 +1,5 @@
 import type { Face, Hand, Observation } from '../types.ts'
-import { project, orientedSize, type View } from '../geometry/project.ts'
+import { project, orientedSize, visible, type View } from '../geometry/project.ts'
 import { HandFilter, HandIdentity } from '../geometry/filter.ts'
 import type { Stroke2 } from './worker.ts'
 export type { Stroke2 }
@@ -29,17 +29,19 @@ export type RawFace = { blinkL: number; blinkR: number; jaw: number; pitch: numb
 /** Puntos normalizados de la fuente orientada → composición, con identidad y suavizado. */
 export class Normalizer {
   private id = new HandIdentity(); private fl = new HandFilter(); private fr = new HandFilter(); private lt = -9; private rt = -9
-  constructor(public view: View) {}
+  /** `crop`: la imagen analizada es solo la parte visible (cámara en vivo). */
+  constructor(public view: View, private crop = false) {}
+  private area() { return this.crop ? visible(this.view) : [0, 0, ...orientedSize(this.view)] }
   reset() { this.id.reset(); this.fl.reset(); this.fr.reset() }
   hands(raw: Hand[], t: number) {
-    const [w, h] = orientedSize(this.view), m = raw.map(k => k.map(p => project(this.view, { x: p.x * w, y: p.y * h }))), a = this.id.assign(m, t)
+    const [x, y, w, h] = this.area(), m = raw.map(k => k.map(p => project(this.view, { x: x + p.x * w, y: y + p.y * h }))), a = this.id.assign(m, t)
     if (a.left) { if (t - this.lt > .25) this.fl.reset(); this.lt = t; a.left = this.fl.next(a.left, t) }
     if (a.right) { if (t - this.rt > .25) this.fr.reset(); this.rt = t; a.right = this.fr.next(a.right, t) }
     return a
   }
   face(f: RawFace | null): Face | null {
     if (!f) return null
-    const [w, h] = orientedSize(this.view), a = project(this.view, { x: f.x0 * w, y: f.y0 * h }), b = project(this.view, { x: f.x1 * w, y: f.y1 * h }), pad = Math.abs(b.y - a.y) * .18
+    const [x, y, w, h] = this.area(), a = project(this.view, { x: x + f.x0 * w, y: y + f.y0 * h }), b = project(this.view, { x: x + f.x1 * w, y: y + f.y1 * h }), pad = Math.abs(b.y - a.y) * .18
     return { blinkL: f.blinkL, blinkR: f.blinkR, jaw: f.jaw, pitch: f.pitch, box: [Math.min(a.x, b.x) - pad * .4, a.y - pad * 1.6, Math.abs(b.x - a.x) + pad * .8, b.y - a.y + pad * 2] }
   }
 }
@@ -47,13 +49,15 @@ export type Stats = { hand: number; face: number; dropped: number; sent: number 
 const q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
 /** En gráficas integradas la CPU rinde igual y no compite con el lienzo ni compila sombreadores al empezar. `?vision=gpu` la cambia. */
 export const PREF = q.get('vision') === 'gpu' ? 'GPU' as const : 'CPU' as const
+/** Lado mayor para el rostro. Los ojos necesitan más detalle que las manos: con gran angular se ven muy chicos. */
+const FACE = Number(q.get('rostro')) || 960
 const LONG = Number(q.get('manos')) || 448
 /** Mantiene como máximo una detección en curso por tarea y solo el fotograma más reciente. */
 export class Pump {
   readonly hand = new Task('hand', PREF); readonly face = new Task('face', PREF); stats: Stats = { hand: 0, face: 0, dropped: 0, sent: 0 }
   onFace: ((t: number, f: Face | null) => void) | null = null
   norm: Normalizer; faceEvery = .05; private gen = 0; private hb = false; private fb = false; private lastFace: Face | null = null; private lastFaceT = -9
-  constructor(view: View, private out: (o: Observation) => void, private fail: (e: string) => void) { this.norm = new Normalizer(view) }
+  constructor(view: View, private out: (o: Observation) => void, private fail: (e: string) => void) { this.norm = new Normalizer(view, true) }
   reset() { this.gen++; this.norm.reset(); this.lastFace = null; this.lastFaceT = -9 }
   /** `grab` crea una copia reducida del fotograma. Cada worker recibe la suya. */
   offer(t: number, grab: (long: number) => Promise<ImageBitmap>) {
@@ -71,7 +75,7 @@ export class Pump {
     }
     if (this.face.ready && !this.fb && t - this.lastFaceT >= this.faceEvery) {
       this.fb = true
-      grab(640).then(b => this.face.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => { if (gen !== this.gen) return; this.stats.face = this.stats.face * .9 + r.ms * .1; this.lastFace = this.norm.face(r.face); this.lastFaceT = t; this.onFace?.(t, this.lastFace) }).catch(e => this.fail(e.message)).finally(() => { this.fb = false })
+      grab(FACE).then(b => this.face.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => { if (gen !== this.gen) return; this.stats.face = this.stats.face * .9 + r.ms * .1; this.lastFace = this.norm.face(r.face); this.lastFaceT = t; this.onFace?.(t, this.lastFace) }).catch(e => this.fail(e.message)).finally(() => { this.fb = false })
     }
   }
   close() { this.gen++; this.hand.close(); this.face.close() }
