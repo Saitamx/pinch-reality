@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 // Patrón de `import` en workers de módulo tomado de mediapipe-samples-web (Apache-2.0, 7a71c4e).
 import { FaceLandmarker, FilesetResolver, HandLandmarker, InteractiveSegmenter } from '@mediapipe/tasks-vision'
+import { KEYS } from '../geometry/head.ts'
 import { guided, solidify, luma } from './derive.ts'
 const g = self as unknown as DedicatedWorkerGlobalScope & { import?: unknown; ModuleFactory?: unknown }
 if (typeof g.import !== 'function') g.import = async (url: string) => { const m = await import(/* @vite-ignore */ url); if (m?.default && !g.ModuleFactory) g.ModuleFactory = m.default; return m }
@@ -33,7 +34,7 @@ function detect(m: { bitmap: ImageBitmap; ms: number }) {
     if (!f) return { face: null, ms: performance.now() - t0 }
     const b = Object.fromEntries(r.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score])), M = r.facialTransformationMatrixes[0]?.data
     const xs = f.map(p => p.x), ys = f.map(p => p.y)
-    return { face: { blinkL: b.eyeBlinkLeft ?? 0, blinkR: b.eyeBlinkRight ?? 0, jaw: b.jawOpen ?? 0, roll: Math.atan2((f[263].y - f[33].y) * m.bitmap.height, (f[263].x - f[33].x) * m.bitmap.width) * 180 / Math.PI, pitch: M ? Math.atan2(M[6], M[10]) * 180 / Math.PI : 0, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, ms: performance.now() - t0 }
+    return { face: { blinkL: b.eyeBlinkLeft ?? 0, blinkR: b.eyeBlinkRight ?? 0, jaw: b.jawOpen ?? 0, roll: Math.atan2((f[263].y - f[33].y) * m.bitmap.height, (f[263].x - f[33].x) * m.bitmap.width) * 180 / Math.PI, pitch: M ? Math.atan2(M[6], M[10]) * 180 / Math.PI : 0, rot: M ? [M[0], M[1], M[2], M[4], M[5], M[6], M[8], M[9], M[10]] : undefined, pts: KEYS.map(i => ({ x: f[i].x, y: f[i].y })), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, ms: performance.now() - t0 }
   } finally { m.bitmap.close() }
 }
 export type Stroke2 = { add: boolean; pts: { x: number; y: number }[] }

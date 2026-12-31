@@ -13,6 +13,7 @@
 | 🤏 Junta índice y pulgar | Toma, mueve, agranda y gira. Sácalo por un borde para borrarlo |
 | 🙂 Inclina la cabeza | Filtro siguiente o anterior |
 | 🫥 Elige «Invisible» | Desaparece lo que encierres |
+| 🧢 Tócate con los dos índices | Cambia tus gafas, tu jockey o tu collar (actívalo en «Vestuario») |
 
 Después graba: vertical u horizontal, directo a un archivo de video.
 

@@ -13,6 +13,7 @@
 | 🤏 Pinch | Grab, move, scale and rotate. Drag it off the edge to delete it |
 | 🙂 Tilt your head | Next or previous filter |
 | 🫥 Pick "Invisible" | Whatever you frame disappears |
+| 🧢 Touch yourself with both index fingers | Swap your glasses, cap or necklace (turn it on in "Vestuario") |
 
 Then hit record: vertical or horizontal, straight to a video file.
 

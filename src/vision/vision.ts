@@ -25,7 +25,7 @@ export class Task {
   }
   close() { this.w?.terminate(); this.w = null; this.booting = null; this.delegate = ''; for (const p of this.wait.values()) p.no(new Error('cerrado')); this.wait.clear() }
 }
-export type RawFace = { blinkL: number; blinkR: number; jaw: number; pitch: number; roll?: number; x0: number; y0: number; x1: number; y1: number }
+export type RawFace = { blinkL: number; blinkR: number; jaw: number; pitch: number; roll?: number; rot?: number[]; pts?: { x: number; y: number }[]; x0: number; y0: number; x1: number; y1: number }
 /** Puntos normalizados de la fuente orientada → composición, con identidad y suavizado. */
 export class Normalizer {
   private id = new HandIdentity(); private fl = new HandFilter(); private fr = new HandFilter(); private lt = -9; private rt = -9
@@ -42,7 +42,7 @@ export class Normalizer {
   face(f: RawFace | null): Face | null {
     if (!f) return null
     const [x, y, w, h] = this.area(), a = project(this.view, { x: x + f.x0 * w, y: y + f.y0 * h }), b = project(this.view, { x: x + f.x1 * w, y: y + f.y1 * h }), pad = Math.abs(b.y - a.y) * .18
-    return { blinkL: f.blinkL, blinkR: f.blinkR, jaw: f.jaw, pitch: f.pitch, roll: f.roll, box: [Math.min(a.x, b.x) - pad * .4, a.y - pad * 1.6, Math.abs(b.x - a.x) + pad * .8, b.y - a.y + pad * 2] }
+    return { blinkL: f.blinkL, blinkR: f.blinkR, jaw: f.jaw, pitch: f.pitch, roll: f.roll, rot: f.rot, pts: f.pts?.map(p => project(this.view, { x: x + p.x * w, y: y + p.y * h })), box: [Math.min(a.x, b.x) - pad * .4, a.y - pad * 1.6, Math.abs(b.x - a.x) + pad * .8, b.y - a.y + pad * 2] }
   }
 }
 export type Stats = { hand: number; face: number; dropped: number; sent: number }
