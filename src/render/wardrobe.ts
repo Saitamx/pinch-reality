@@ -175,7 +175,7 @@ export class Wardrobe {
     const m = toMask(map), at = (x: number, y: number): [number, number] => [m[0] * x + m[3] * y + m[6], m[1] * x + m[4] * y + m[7]], n = place(h, [0, -5.5, -4.5]), a = at(h.x - 58 * h.s, h.y - 24 * h.s), b = at(h.x + 58 * h.s, h.y + (this.on.pantalon ? 168 : 88) * h.s), roi: Look['roi'] = [clamp(Math.min(a[0], b[0])), clamp(Math.min(a[1], b[1])), clamp(Math.max(a[0], b[0])), clamp(Math.max(a[1], b[1]))]
     if (roi[2] - roi[0] < .05 || roi[3] - roi[1] < .05) return { roi: [0, 0, 1, 1], range: [0, 0], anchor: [.5, .3], neck: [.5, 0, 0] }
     const q = (x: number, y: number): [number, number] => { const [u, v] = at(x, y); return [(u - roi[0]) / (roi[2] - roi[0]), (v - roi[1]) / (roi[3] - roi[1])] }; const [u, v] = q(n.x, h.y + 10.5 * h.s)
-    return { roi, range: [clamp(q(h.x, h.y + 48 * h.s)[1]), clamp(q(h.x, h.y + 88 * h.s)[1])], anchor: q(n.x, n.y), neck: [u, v, q(n.x, h.y + 25 * h.s)[1]] }
+    return { roi, range: [clamp(q(h.x, h.y + 48 * h.s)[1]), clamp(q(h.x, h.y + 100 * h.s)[1])], anchor: q(n.x, n.y), neck: [u, v, q(n.x, h.y + 25 * h.s)[1]], aspect: Math.abs((q(h.x + h.s, h.y)[0] - q(h.x, h.y)[0]) / (q(h.x, h.y + h.s)[1] - q(h.x, h.y)[1])) }
   }
   /** Silueta nueva: alimenta la tela, ajusta el collar y, si la cara no se ve, sostiene la pose. */
   body(t: number, r: Seen & { alpha: Uint8ClampedArray; w: number; h: number }, map: [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }]) {

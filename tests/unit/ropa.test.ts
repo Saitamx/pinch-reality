@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Dresser, collar, skull, split } from '../../src/vision/cloth.ts'
+import { core, solid, Dresser, collar, skull, split } from '../../src/vision/cloth.ts'
 import { toMask } from '../../src/render/garment.ts'
 import { shift } from '../../src/render/drift.ts'
 import { SkullPose, zoneOf, type Head } from '../../src/geometry/head.ts'
@@ -22,4 +22,14 @@ describe('ropa', () => {
   })
   it('sin persona no hay cabeza', () => { const n = 32; expect(skull(Array.from({ length: 6 }, () => new Float32Array(n * n)), n, n)).toBeNull() })
   it('mide cuánto se movió el cuerpo entre dos imágenes', () => { const w = 60, h = 80, im = (dx: number, dy: number) => { const g = new Uint8Array(w * h).fill(200); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const X = x - 20 - dx, Y = y - 20 - dy; if (X >= 0 && X < 20 && Y >= 0 && Y < 30) g[y * w + x] = 60 + (X * 37 + Y * 91) % 50 } return g }, m = shift(im(0, 0), im(4, -3), w, h, 30, 35, 12); expect(m[0]).toBeCloseTo(4, 0); expect(m[1]).toBeCloseTo(-3, 0); expect(shift(im(0, 0), im(0, 0), w, h, 30, 35, 12)).toEqual([0, 0]) })
+})
+describe('tela sólida', () => {
+  it('una duda media es ropa completa, no transparencia', () => { expect(solid(.6)).toBe(1); expect(solid(.25)).toBe(0) })
+  it('encuentra la cintura entre dos telas oscuras', () => { const { a, d } = scene([14, 16, 32], [15, 15, 16]); const r = split(a, d, w, h, [.45, .85]); expect(r.waist! * h).toBeGreaterThan(47); expect(r.waist! * h).toBeLessThan(53) })
+  it('completa el centro del torso, pero no tapa una mano', () => {
+    const n = 100, a = new Uint8Array(n * n), skin = new Float32Array(n * n); for (let y = 20; y < 32; y++) for (let x = 30; x < 70; x++) a[y * n + x] = 255
+    for (let x = 48; x < 53; x++) skin[45 * n + x] = .9
+    core(a, skin, n, n, { roi: [0, 0, 1, 1], range: [.6, .9], anchor: [.5, .15], neck: [.5, .2, .345], aspect: 1 })
+    expect(a[40 * n + 50]).toBe(200); expect(a[45 * n + 50]).toBe(0); expect(a[40 * n + 20]).toBe(0); expect(a[80 * n + 50]).toBe(0)
+  })
 })

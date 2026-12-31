@@ -8,8 +8,8 @@ export type Cloth = { t: number; w: number; h: number; a: Uint8ClampedArray; ref
 /** `m`: 0 tela de un color, 1 camuflaje, 2 escocés, 3 holográfica, 4 cyberpunk. */
 type Fabric = { m: number; a: string; tex: string; k: number }
 export const FABRICS: Record<'torso' | 'pantalon', Fabric[]> = {
-  torso: [{ m: 4, a: '#1a1c26', tex: 'knitted_fleece', k: 6 }, { m: 0, a: '#4a6f9e', tex: 'denim_fabric_03', k: 9 }, { m: 2, a: '#b3262b', tex: 'knitted_fleece', k: 6 }, { m: 1, a: '#6f7450', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#e9e4d8', tex: 'knitted_fleece', k: 6 }, { m: 3, a: '#c9d3ff', tex: 'knitted_fleece', k: 6 }],
-  pantalon: [{ m: 4, a: '#1a1c26', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#35557f', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#8a5a33', tex: 'ribbed_corduroy', k: 8 }, { m: 1, a: '#6f7450', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#26272c', tex: 'denim_fabric_03', k: 9 }],
+  torso: [{ m: 4, a: '#666e84', tex: 'knitted_fleece', k: 6 }, { m: 0, a: '#4a6f9e', tex: 'denim_fabric_03', k: 9 }, { m: 2, a: '#b3262b', tex: 'knitted_fleece', k: 6 }, { m: 1, a: '#6f7450', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#e9e4d8', tex: 'knitted_fleece', k: 6 }, { m: 3, a: '#c9d3ff', tex: 'knitted_fleece', k: 6 }],
+  pantalon: [{ m: 4, a: '#4b5268', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#35557f', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#8a5a33', tex: 'ribbed_corduroy', k: 8 }, { m: 1, a: '#6f7450', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#26272c', tex: 'denim_fabric_03', k: 9 }],
 }
 /** Altura de la cintura bajo el rostro, en centímetros, cuando la imagen no la muestra. */
 export const WAIST = 70
@@ -31,23 +31,25 @@ const EDGE = HEAD + CUT + `void main(){ vec3 c=textureLod(F,uv,1.5).rgb; float s
   float m=smoothstep(.38,.66,s/w),z=mix(at(A,(Ma*vec3(P,1.)).xy).a,at(B,(Mb*vec3(P,1.)).xy).a,U); vec3 c0=textureLod(F,uv,.8).rgb; vec4 y=texture(Y,c0*(15./16.)+.5/16.); float hd=texture(I,uv).r,sk=smoothstep(.55,.85,y.g)*(1.-smoothstep(.3,.6,y.r)); float al=0.; for(int i=0;i<3;i++){ float a=.6+float(i)*2.0944; vec4 q=texture(Y,textureLod(F,uv+vec2(cos(a),sin(a))*13./S,2.).rgb*(15./16.)+.5/16.); al+=smoothstep(.4,.7,q.g)*(1.-smoothstep(.3,.6,q.r))/3.; }
   // Piel de verdad es una zona; el borde entre dos colores de un estampado es solo una línea.
   sk*=max(smoothstep(.25,.55,hd),smoothstep(.38,.62,al));
-  float inside=smoothstep(.55,.85,z),deep=z; for(int i=0;i<4;i++){ vec2 q=P+(i<2?vec2(float(i)*2.-1.,0.):vec2(0.,float(i)*2.-5.))*C*.7; deep=min(deep,mix(at(A,(Ma*vec3(q,1.)).xy).a,at(B,(Mb*vec3(q,1.)).xy).a,U)); } deep=smoothstep(.5,.8,deep);
-  m=max(m,inside*(1.-sk)); m*=1.-sk; m*=1.-(1.-deep)*smoothstep(.75,.95,y.b)*(1.-smoothstep(.04,.15,y.r)); m*=1.-smoothstep(.45,.75,hd)*(1.-smoothstep(.45,.8,y.r)); o=vec4(smoothstep(.2,.7,m)); }`
+  float inside=smoothstep(.4,.65,z),deep=z; for(int i=0;i<4;i++){ vec2 q=P+(i<2?vec2(float(i)*2.-1.,0.):vec2(0.,float(i)*2.-5.))*C*.7; deep=min(deep,mix(at(A,(Ma*vec3(q,1.)).xy).a,at(B,(Mb*vec3(q,1.)).xy).a,U)); } deep=smoothstep(.5,.8,deep);
+  m=max(m,inside*(1.-sk)); m*=1.-sk; m*=1.-(1.-deep)*smoothstep(.75,.95,y.b)*(1.-smoothstep(.04,.15,y.r)); m*=1.-smoothstep(.45,.75,hd)*(1.-smoothstep(.45,.8,y.r)); o=vec4(smoothstep(.25,.6,m)); }`
 /** Separa la luz del dibujo de la tela: solo cuentan los puntos del color base. Lo demás (estampados, cordones, cierres) queda vacío y se rellena con la luz de alrededor. */
-const SHADE = HEAD + `void main(){ vec2 P=uv*S; float leg=step(C,(P.y-N.y)/N.z),ref=leg>.5?V.y:V.x; vec3 b=leg>.5?T1:T0,c=textureLod(F,uv,1.6).rgb; float m=texture(E,vec2(uv.x,1.-uv.y)).r,l=lum(lin(c)),f=.006+ref*.08,r=(l+f)/(ref+f);
+const SHADE = HEAD + `void main(){ vec2 P=uv*S; float leg=step(C,(P.y-N.y)/N.z),ref=leg>.5?V.y:V.x; vec3 b=leg>.5?T1:T0,c=textureLod(F,uv,1.6).rgb; float m=texture(E,vec2(uv.x,1.-uv.y)).r,l=lum(lin(c)),f=.012+ref*.12,r=(l+f)/(ref+f);
   float k=dot(c,b)/max(1e-3,dot(b,b)),far=length(c-b*k),w=smoothstep(.5,.9,m)*(1.-smoothstep(.045,.1,far))*smoothstep(.22,.36,r)*(1.-smoothstep(1.9,2.7,r));
   // Junto a un estampado la luz ya viene mezclada con su color: ese borde tampoco cuenta.
-  for(int i=0;i<6;i++){ float a=float(i)*1.0472; vec3 q=textureLod(F,uv+vec2(cos(a),sin(a))*7./S,1.6).rgb; float h=dot(q,b)/max(1e-3,dot(b,b)),t=(lum(lin(q))+f)/(ref+f); w*=1.-.8*max(smoothstep(.07,.14,length(q-b*h)),smoothstep(2.,2.9,t)); } o=vec4(clamp(log(r)/3.+.5,0.,1.)*w,w,0.,1.); }`
+  for(int i=0;i<6;i++){ float a=float(i)*1.0472; vec3 q=textureLod(F,uv+vec2(cos(a),sin(a))*12./S,1.8).rgb; float h=dot(q,b)/max(1e-3,dot(b,b)),t=(lum(lin(q))+f)/(ref+f); w*=1.-.8*max(smoothstep(.07,.14,length(q-b*h)),smoothstep(2.,2.9,t)); } o=vec4(clamp(log(r)/3.+.5,0.,1.)*w,w,0.,1.); }`
 const PAINT = HEAD + `
 float tart(float x){ x=fract(x)*12.; return smoothstep(.0,.15,x)*smoothstep(4.,3.85,x)*.55+smoothstep(6.6,6.7,x)*smoothstep(7.1,7.,x)*.9+smoothstep(9.,9.1,x)*smoothstep(9.5,9.4,x)*.9; }
 float fillS(vec2 q,float lo){ float s=0.; for(int i=7;i>=0;i--){ float j=float(i); if(j<lo) break; vec2 t=textureLod(D,q,j).rg; s=mix(s,(t.r/max(t.g,.004)-.5)*3.,smoothstep(.08,.55,t.g)); } return s; }
+/** Distancia, en centímetros, a una línea paralela al borde de la ropa: el neón sigue el cuerpo en cualquier pose. */
+float rim(vec2 q,float r,float c){ float j=clamp(log2(N.z*r),0.,6.); vec2 e=vec2(exp2(j)*.5)/vec2(textureSize(E,0)); float a=textureLod(E,q,j).r,gx=textureLod(E,q+vec2(e.x,0.),j).r-textureLod(E,q-vec2(e.x,0.),j).r,gy=textureLod(E,q+vec2(0.,e.y),j).r-textureLod(E,q-vec2(0.,e.y),j).r; vec2 g=vec2(gx/(2.*e.x*S.x),gy/(2.*e.y*S.y)); return min(9.,abs(a-c)/max(length(g),1e-4)/N.z); }
 void main(){
   float m=texture(E,vec2(uv.x,1.-uv.y)).r; if(m<.01) discard; vec2 p=uv*S,d=(p-N.xy)/N.z; float cs=cos(N.w),sn=sin(N.w); d=vec2(cs*d.x+sn*d.y,cs*d.y-sn*d.x);
-  float leg=smoothstep(-.6,.6,d.y-C); vec4 Q=leg>.5?P1:P0; vec3 al=lin(leg>.5?R1:R0); float ref=leg>.5?V.y:V.x; m*=abs(leg-.5)*2.; if(Q.x<0.) discard;
+  float leg=smoothstep(-.6,.6,d.y-C); vec4 Q=leg>.5?P1:P0; vec3 al=lin(leg>.5?R1:R0); float ref=leg>.5?V.y:V.x; if(P0.x<0.||P1.x<0.) m*=abs(leg-.5)*2.; if(Q.x<0.) discard;
   // Las arrugas y sombras son las de la imagen; la tela nueva se dobla con ellas.
-  float l0=lum(lin(textureLod(F,uv,.5).rgb)),l2=lum(lin(textureLod(F,uv,2.5).rgb)),fl=.006+ref*.08; vec2 e=vec2(16.)/S,su=vec2(uv.x,1.-uv.y);
+  float l0=lum(lin(textureLod(F,uv,.5).rgb)),l2=lum(lin(textureLod(F,uv,2.5).rgb)),fl=.012+ref*.12; vec2 e=vec2(16.)/S,su=vec2(uv.x,1.-uv.y);
   vec2 g=vec2(fillS(su+vec2(e.x,0.),2.)-fillS(su-vec2(e.x,0.),2.),fillS(su-vec2(0.,e.y),2.)-fillS(su+vec2(0.,e.y),2.))*.5; g*=.9/max(.9,length(g)*3.);
-  float base=fillS(su,0.),own=smoothstep(.86,.985,min(textureLod(D,su,1.).g,textureLod(D,su,3.6).g)); float sh=exp(clamp(base,-1.3,.75)*.95)*mix(1.,clamp((l0+fl)/(l2+fl),.75,1.3),.6*own); sh=sh/(1.+.22*max(0.,sh-1.));
+  float base=fillS(su,0.),own=smoothstep(.86,.985,min(textureLod(D,su,1.).g,textureLod(D,su,3.6).g)); float sh=exp(clamp(base*1.1,-1.05,.55))*mix(1.,clamp((l0+fl)/(l2+fl),.8,1.25),.6*own); sh=sh/(1.+.22*max(0.,sh-1.));
   vec2 f=vec2(24.*asin(clamp(d.x/27.,-.98,.98)),d.y)+g*2.4; vec2 u=f/Q.y; vec3 x=lin(leg>.5?texture(Z,u*vec2(1.,1.)).rgb:texture(X,u).rgb),mu=lin(leg>.5?textureLod(Z,u,9.).rgb:textureLod(X,u,9.).rgb); float w=mix(1.,lum(x)/max(.01,lum(mu)),1.25);
   if(Q.x>.5&&Q.x<1.5){ float a=ns(f*.16)+.5*ns(f*.37+7.),b=ns(f*.19+31.)+.5*ns(f*.41+3.),c=ns(f*.24+53.)+.4*ns(f*.6); al=lin(vec3(.50,.50,.36)); al=mix(al,lin(vec3(.30,.35,.22)),smoothstep(.76,.79,a)); al=mix(al,lin(vec3(.36,.27,.18)),smoothstep(.85,.88,b)); al=mix(al,lin(vec3(.11,.12,.10)),smoothstep(.92,.95,c)); }
   if(Q.x>1.5&&Q.x<2.5){ vec2 t=f/11.; float a=tart(t.x),b=tart(t.y),tw=step(.5,fract((f.x+f.y)*2.2)); float k=mix(a,b,tw); al=mix(al,lin(vec3(.05,.06,.10)),clamp((a+b)*.5+k*.35,0.,.95)); vec2 y=fract(t)*12.; float th=max(smoothstep(6.6,6.7,y.x)*smoothstep(7.,6.9,y.x)*tw,smoothstep(6.6,6.7,y.y)*smoothstep(7.,6.9,y.y)*(1.-tw)); al=mix(al,lin(vec3(.92,.86,.62)),th*.8); }
@@ -55,7 +57,7 @@ void main(){
   if(Q.x>2.5){ float q=sh*.55+dot(g,vec2(1.1,.8))+d.y*.018+d.x*.012; vec3 ir=.5+.5*cos(6.28318*(vec3(0.,.33,.67)+q)); float sp=pow(clamp(sh*.62,0.,1.6),3.); c=(mix(vec3(.55),ir,.72)*(.22+.62*sh)+sp*.5)*L*mix(1.,w,.25); }
   if(Q.x>3.5){ vec2 q=f; float hx=0.; { vec2 a=mod(q,vec2(3.,5.196))-vec2(1.5,2.598),b=mod(q-vec2(1.5,2.598),vec2(3.,5.196))-vec2(1.5,2.598); vec2 v=dot(a,a)<dot(b,b)?a:b; v=abs(v); hx=smoothstep(1.36,1.48,max(v.x,dot(v,vec2(.5,.866)))); }
     c=al*w*(sh*.9+.12)*L*(1.+hx*.7)+pow(clamp(sh*.55,0.,1.5),3.)*L*.10; float yy=leg>.5?d.y-C:d.y,ax=abs(f.x),e1,e2;
-    if(leg>.5){ e1=abs(ax-15.); e2=max(abs(yy-38.-ax*.25)-.0,0.); e2=ax<14.?e2:9.; } else { e1=abs(yy-17.-max(0.,11.-ax)*1.15*(1.-P0.z)); e1=ax<19.?e1:9.; e2=yy>20.?abs(ax-16.-3.*smoothstep(38.,50.,yy)):9.; }
+    if(leg>.5){ e1=yy>3.?rim(su,1.,.8):9.; e2=9.; } else { e1=abs(yy-17.-max(0.,11.-ax)*1.15*(1.-P0.z)); e1=ax<19.?e1:9.; e2=yy>24.&&d.y<C-3.?rim(su,2.6,.86):9.; }
     float pu=.72+.28*sin(T*2.4-yy*.16),l1=smoothstep(.62,.3,e1),l2=smoothstep(.5,.22,e2),dim=.55+.45*clamp(sh,0.,1.4); vec3 cy=vec3(.03,.8,1.),mg=vec3(1.,.04,.45);
     c=mix(c,(cy*1.5+.25)*dim,l1)+cy*exp(-e1*e1*.22)*.30*pu; c=mix(c,(mg*1.4+.2)*dim,l2)+mg*exp(-e2*e2*.3)*.24*pu; }
   float z=(leg>.5?(d.y-C)/95.:(d.y-10.)/75.)+.1*ns(d*.5),ed=K<1.?K*1.35-z:9.; if(ed<0.) discard; c=c*(1.+c*.12)/(1.+c*.55); c=pow(c,vec3(1./2.2)); if(K<1.) c+=vec3(.2,.95,1.)*smoothstep(.12,0.,ed)*1.2; c+=(h(gl_FragCoord.xy+fract(T)*91.)-.5)*.022; o=vec4(clamp(c,0.,1.)*m,m); }`
@@ -72,7 +74,7 @@ export class Garment {
   /** Silueta nueva. La cintura se sigue de a poco para que no salte. */
   see(m: Cloth, h: Head | null) {
     const o = this.masks.at(-1); if (o && m.t <= o.t) this.masks = []; else if (o) m.ref = [lerp(o.ref[0], m.ref[0], .25), lerp(o.ref[1], m.ref[1], .25)], m.tone = [0, 1].map(k => m.tone[k].map((v, i) => lerp(o.tone[k][i], v, .25))) as [V3, V3]; this.masks.push(m); if (this.masks.length > 6) this.masks.shift()
-    if (h) { const y = m.waist === null ? WAIST : (m.map[0].y + (m.map[2].y - m.map[0].y) * m.waist - h.y) / h.s; this.waist = lerp(this.waist, clamp(y, 45, 92), m.waist === null ? .04 : .2) }
+    if (h) { const y = m.waist === null ? WAIST : (m.map[0].y + (m.map[2].y - m.map[0].y) * m.waist - h.y) / h.s; this.waist = lerp(this.waist, clamp(y, 45, 100), m.waist === null ? .04 : .2) }
   }
   private init() {
     this.tried = true; const g = this.cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false }); if (!g) return
@@ -103,6 +105,7 @@ export class Garment {
     // Primera pasada: borde. La imagen de salida queda al revés, por eso la segunda la lee invertida.
     let { p, u } = this.pr[0]; g.useProgram(p); g.bindFramebuffer(g.FRAMEBUFFER, this.fb); g.viewport(0, 0, ew, eh); g.activeTexture(g.TEXTURE3); g.bindTexture(g.TEXTURE_2D, null); g.uniform2f(u.S, W, H); g.uniformMatrix3fv(u.Ma, false, mv(a)); g.uniformMatrix3fv(u.Mb, false, mv(b)); g.uniform1f(u.U, b === a ? 0 : clamp((t - a.t) / (b.t - a.t))); g.uniform1f(u.C, clamp(head.s * 4.2, 24, 95)); g.drawArrays(g.TRIANGLES, 0, 3)
     // Segunda: la luz de la tela, sin su dibujo.
+    g.activeTexture(g.TEXTURE3); g.bindTexture(g.TEXTURE_2D, this.t.E); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR); g.generateMipmap(g.TEXTURE_2D)
     const cut = this.waist - (n.y - head.y) / head.s
     ;({ p, u } = this.pr[1]); g.useProgram(p); g.bindFramebuffer(g.FRAMEBUFFER, this.fd); g.activeTexture(g.TEXTURE9); g.bindTexture(g.TEXTURE_2D, null); g.activeTexture(g.TEXTURE3); g.bindTexture(g.TEXTURE_2D, this.t.E); g.uniform2f(u.S, W, H); g.uniform4f(u.N, n.x, n.y, head.s, 0); g.uniform1f(u.C, cut); g.uniform2f(u.V, b.ref[0], b.ref[1]); g.uniform3f(u.T0, ...b.tone[0]); g.uniform3f(u.T1, ...b.tone[1]); g.drawArrays(g.TRIANGLES, 0, 3); g.activeTexture(g.TEXTURE9); g.bindTexture(g.TEXTURE_2D, this.t.D); g.generateMipmap(g.TEXTURE_2D)
     ;({ p, u } = this.pr[2]); g.useProgram(p); g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, w, h); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); g.activeTexture(g.TEXTURE3); g.bindTexture(g.TEXTURE_2D, this.t.E); if (tx) { g.activeTexture(g.TEXTURE4); g.bindTexture(g.TEXTURE_2D, tx) } if (lx) { g.activeTexture(g.TEXTURE5); g.bindTexture(g.TEXTURE_2D, lx) }
