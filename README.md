@@ -1,4 +1,6 @@
-# Reality Editor · EcoQuerAI Labs
+# PinchReality
+
+**Pellizca la realidad.** Haz un cuadro con los dedos y lo que hay dentro cambia de estilo, se despega de la imagen o abre un video en vivo sobre tu cámara. Todo corre en tu navegador. Un experimento de EcoQuerAI Labs; dentro de la aplicación aún se llama Reality Editor.
 
 Estudio local para grabar el Reel «La planta del futuro»: enmarcas un objeto con los dedos, guiñas, se despega de la imagen, se transforma y vuelve a su sitio. Todo el video sale de un solo lienzo vertical.
 
@@ -110,3 +112,7 @@ npm run test:e2e
 ```
 
 Las pruebas de navegador usan Chrome y necesitan `ffmpeg` y `ffprobe`. Mediciones: `node scripts/medir.mjs` y `node scripts/latencia.mjs`. Resultados en [STATUS.md](STATUS.md); procedencia y licencias en [docs/REFERENCES.md](docs/REFERENCES.md).
+
+## Créditos
+
+Los videos de Año Nuevo son de Wikimedia Commons, con licencias CC BY 3.0 y CC BY-SA 4.0: autores y enlaces en [public/anio/CREDITOS.md](public/anio/CREDITOS.md). Modelos, paquetes y referencias en [docs/REFERENCES.md](docs/REFERENCES.md).
