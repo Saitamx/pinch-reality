@@ -87,6 +87,8 @@ export class Cinematic {
   }
   manual(q: Quad) { this.quad = q; if (this.director && this.marks.lock === null) this.director.manual = q; clearTimeout(this.mt); this.mt = window.setTimeout(() => { if (this.marks.lock === null) this.setLock(this.t); void this.rebuild() }, 350) }
   private mt = 0
+  /** Reemplaza la textura con las mismas detecciones y el mismo recorte. */
+  retexture() { this.styleCache.clear(); return this.rebuild() }
   /** Cambiar un marcador o una textura no vuelve a detectar. */
   async rebuild() {
     const id = ++this.build, m = this.marks, P = this.providers, d = this.empty(); d.mode = this.mode; d.gate = { confirm: false, from: m.grab ?? Infinity, to: m.fix ?? Infinity }

@@ -36,3 +36,4 @@ dialog{background:var(--pn);color:var(--tx);border:1px solid #35413e;border-radi
 @media(max-width:1080px){.body{grid-template-columns:1fr;position:relative}aside{display:none;position:absolute;top:0;bottom:0;width:min(320px,88vw);z-index:5}.left{left:0}.right{right:0}[data-open=left] .left,[data-open=right] .right{display:block}.dr{display:block}header{gap:10px;padding:8px 10px}header .mono,h1{display:none}}
 @media(max-width:560px){header .seg button{padding:0 6px;font-size:12px}.dr{padding:0 8px;font-size:12px}header{gap:6px}.transport{padding:10px}.line{flex-wrap:wrap}.line .track{order:3;flex-basis:100%}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
+.stage canvas:focus-visible{outline:1px solid #465551}.mk:first-child span{transform:translateX(-92%)}.mk:nth-child(2) span{transform:translateX(-8%)}

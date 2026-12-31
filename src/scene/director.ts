@@ -65,7 +65,7 @@ export class Director {
     const { t, left, right } = o, L = this.active
     if (this.state === 'Buscar' || this.state === 'Armado') {
       const q = left && right ? quadFrom(left, right) : null
-      const ready = this.frame.update(t, q ?? this.manual)
+      const ready = this.frame.update(t, q ?? this.manual, !q)
       this.quad = q ?? this.manual
       if (ready && this.state === 'Buscar') this.go('marco')
       if (!ready && this.state === 'Armado') this.go('marco-perdido')

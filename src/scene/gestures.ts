@@ -9,10 +9,11 @@ export const quadFrom = (l: Hand, r: Hand): Quad => [l[8], r[8], r[4], l[4]]
 export class FrameDetector {
   since = NaN; ready = false
   constructor(private frameArea: number) {}
-  update(t: number, q: Quad | null) {
-    if (!q || !validQuad(q, this.frameArea)) { this.since = NaN; return this.ready = false }
+  /** Un rectángulo dibujado a mano es intencional: admite objetos pequeños y no espera estabilidad. */
+  update(t: number, q: Quad | null, manual = false) {
+    if (!q || !validQuad(q, this.frameArea, manual ? .003 : .02)) { this.since = NaN; return this.ready = false }
     if (Number.isNaN(this.since) || t < this.since) this.since = t
-    return this.ready = t - this.since >= T.frame - 1e-6
+    return this.ready = manual || t - this.since >= T.frame - 1e-6
   }
 }
 /** Ancho de palma 5–17, con el largo 0–9 como respaldo cuando la mano está de canto. */

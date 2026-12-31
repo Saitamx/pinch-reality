@@ -44,9 +44,13 @@ export class Normalizer {
   }
 }
 export type Stats = { hand: number; face: number; dropped: number; sent: number }
+const q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
+/** En gráficas integradas la CPU rinde igual y no compite con el lienzo ni compila sombreadores al empezar. `?vision=gpu` la cambia. */
+export const PREF = q.get('vision') === 'gpu' ? 'GPU' as const : 'CPU' as const
+const LONG = Number(q.get('manos')) || 448
 /** Mantiene como máximo una detección en curso por tarea y solo el fotograma más reciente. */
 export class Pump {
-  readonly hand = new Task('hand'); readonly face = new Task('face'); stats: Stats = { hand: 0, face: 0, dropped: 0, sent: 0 }
+  readonly hand = new Task('hand', PREF); readonly face = new Task('face', PREF); stats: Stats = { hand: 0, face: 0, dropped: 0, sent: 0 }
   norm: Normalizer; faceEvery = .05; private gen = 0; private hb = false; private fb = false; private lastFace: Face | null = null; private lastFaceT = -9
   constructor(view: View, private out: (o: Observation) => void, private fail: (e: string) => void) { this.norm = new Normalizer(view) }
   reset() { this.gen++; this.norm.reset(); this.lastFace = null; this.lastFaceT = -9 }
@@ -57,7 +61,7 @@ export class Pump {
       if (this.hb) this.stats.dropped++
       else {
         this.hb = true; this.stats.sent++
-        grab(512).then(b => this.hand.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => {
+        grab(LONG).then(b => this.hand.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => {
           if (gen !== this.gen) return
           this.stats.hand = this.stats.hand * .9 + r.ms * .1
           this.out({ t, ...this.norm.hands(r.hands, t), face: t - this.lastFaceT < .3 ? this.lastFace : null })

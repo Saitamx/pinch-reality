@@ -65,9 +65,9 @@ export class LiveSource {
     if (!this.view.rot) return createImageBitmap(f.bmp, { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: 'low' })
     const c = new OffscreenCanvas(Math.round(w * k), Math.round(h * k)), g = c.getContext('2d')!; g.scale(k, k); drawOriented(g, f.bmp, this.view); return c.transferToImageBitmap()
   }
-  /** Copia inmutable, orientada y sin espejo, del fotograma asociado a `t`. */
+  /** Copia inmutable, orientada y sin espejo, del fotograma asociado a `t`. Si la fuente está en pausa, el último sigue siendo el que se ve. */
   freeze(t: number): Bmp | null {
-    const f = this.exact(t) ?? this.at(t); if (!f || Math.abs(f.t - t) > .12) return null
+    const f = this.exact(t) ?? this.at(t); if (!f || Math.abs(f.t - t) > .12 && !(f === this.ring.at(-1) && t > f.t)) return null
     const [w, h] = orientedSize(this.view), c = make(w, h); drawOriented(ctx(c), f.bmp, this.view); return c
   }
   clearRing() { for (const f of this.ring) f.bmp.close(); this.ring = [] }

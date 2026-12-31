@@ -22,6 +22,10 @@ import { Cinematic } from '../recording/cinematic.ts'
 export type StyleFrom = 'library' | 'api'
 export type Note = { text: string; kind: 'info' | 'error'; at: number }
 type Drag = { kind: 'rect'; a: { x: number; y: number } } | { kind: 'layer'; g: Grip } | null
+const overlap = (a: Box, b: Box) => { const i = Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1])); return i / (a[2] * a[3] + b[2] * b[3] - i) }
+/** Miniatura para saber si el objeto encuadrado sigue siendo el mismo. */
+const thumb = (f: Bmp, b: Box) => { const c = make(12, 12), g = ctx(c, true); g.drawImage(f, b[0], b[1], b[2], b[3], 0, 0, 12, 12); return g.getImageData(0, 0, 12, 12).data }
+const alike = (a: Uint8ClampedArray, b: Uint8ClampedArray) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 48) n++; return n < a.length / 4 * .06 }
 /** Coordina fuente, visión, toma, render y grabación. La interfaz solo llama métodos de aquí. */
 export class App {
   mode: Source = 'demo'; kind: DemoKind = 'planta'
@@ -32,7 +36,7 @@ export class App {
   rec = new Recorder(); countdown = 0; foley = new Foley(); recordAudio = false; mic: MediaStream | null = null
   cine = new Cinematic(); edits = new EditClient()
   hud = true; guides = false; styleFrom: StyleFrom = 'library'; reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  mask: MaskEdit | null = null; private raws = new Map<string, Raw>(); private pre: { frame: Bmp; raw: Raw; crop: Box; t: number } | null = null; private preBusy = false
+  mask: MaskEdit | null = null; private raws = new Map<string, Raw>(); private pre: { raw: Raw; crop: Box; seen: number; thumb: Uint8ClampedArray } | null = null; private preBusy = false
   notes: Note[] = []; onChange: () => void = () => {}; calibrating: { until: number; faces: Face[] } | null = null; calibrated = false
   fps = 0; p95 = 0; latency = 0; private times: number[] = []; private lastRaf = 0; private lat: { t: number } | null = null
   private drag: Drag = null; private lastWarn = ''; private runT0 = performance.now(); mirrorWithTool = false
@@ -57,7 +61,7 @@ export class App {
   private shown() {
     if (this.mode === 'demo' || this.mode === 'cinematic') return this.now()
     const n = this.live.now(), last = this.director.take.track.obs.at(-1)?.t ?? -9
-    return this.hands && n - last < .22 ? Math.min(n, last) : this.live.ring.at(-1)?.t ?? n
+    return this.hands && n - last < .22 ? Math.min(n, last) : n - (this.live.ring.at(-1)?.t ?? n) < .3 ? this.live.ring.at(-1)?.t ?? n : n // con el video en pausa, la animación sigue
   }
   private tick(n: number) {
     requestAnimationFrame(x => this.tick(x))
@@ -147,18 +151,21 @@ export class App {
   private zone(q: Box): Box { const [w, h] = orientedSize(this.director.view); return [q[0] / w, q[1] / h, q[2] / w, q[3] / h] }
   /** Codifica el recorte mientras el marco está quieto: al confirmar solo falta la máscara. */
   private prepare(t: number) {
-    const d = this.director; if (d.state !== 'Armado' || !d.quad || !this.seg?.ready || this.preBusy || this.pre && t - this.pre.t < 1.2) return
+    const d = this.director; if (d.state !== 'Armado' || !d.quad || !this.seg?.ready || this.preBusy) return
     const o = d.take.track.obs, a = o.at(-1), b = o.at(-6); if (!a?.left || !a.right || !b?.left || !b.right || dist(a.left[8], b.left[8]) + dist(a.right[8], b.right[8]) + dist(a.left[4], b.left[4]) + dist(a.right[4], b.right[4]) > 60) return
-    const frame = this.live.freeze(t); if (!frame) return
     const src = d.quad.map(p => unproject(d.view, p)), [w, h] = orientedSize(d.view), bb = bounds(src), m = .12, x = clamp(bb[0] - bb[2] * m, 0, w) | 0, y = clamp(bb[1] - bb[3] * m, 0, h) | 0, box: Box = [x, y, (clamp(bb[0] + bb[2] * (1 + m), 0, w) | 0) - x, (clamp(bb[1] + bb[3] * (1 + m), 0, h) | 0) - y]
+    // Codificar ocupa el procesador más de un segundo: solo se repite si cambió el encuadre o lo que hay dentro.
+    const same = this.pre && overlap(this.pre.crop, box) > .88; if (same && t - this.pre!.seen < 2) return
+    const frame = this.live.freeze(t); if (!frame) return
+    if (same && alike(this.pre!.thumb, thumb(frame, this.pre!.crop))) { this.pre!.seen = t; return }
     const raw = crop(uid('pre'), frame, box, this.cleanFrame, roomTint(frame, d.view.mirror)); this.preBusy = true
-    createImageBitmap(raw.image).then(b => this.seg!.call('encode', { imageId: raw.id, bitmap: b }, [b])).then(() => { this.pre = { frame, raw, crop: box, t } }).catch(() => {}).finally(() => { this.preBusy = false })
+    createImageBitmap(raw.image).then(b => this.seg!.call('encode', { imageId: raw.id, bitmap: b }, [b])).then(() => { this.pre = { raw, crop: box, seen: t, thumb: thumb(frame, box) } }).catch(() => {}).finally(() => { this.preBusy = false })
   }
   private async onCapture(l: LayerTake, t: number) {
     const d = this.director, id = l.capture.id; this.mark(t)
     if (this.mode === 'demo') {
       const r = this.demo.cut('demo-' + id, l.capture.cropPx, l.capture.seedPx)
-      if (r) { l.name = r.name; this.demoStyled.set(l.id, r.styled); d.resolveCapture(id, r.assets, t) } else { this.warn('No hay un objeto dentro del marco. Encuadra la planta, la taza o la lámpara.'); d.cancel(t) }
+      if (r) { l.name = r.name; this.demoStyled.set(l.id, r.styled); d.resolveCapture(id, r.assets, t); if (!this.scripted) { const f = make(W, H); ctx(f).drawImage(this.demo.frame(t, false), 0, 0); this.raws.set(l.id, crop('demo-' + id, f, l.capture.cropPx, this.demo.clean, roomTint(this.demo.clean, false))); this.syncMask() } } else { this.warn('No hay un objeto dentro del marco. Encuadra la planta, la taza o la lámpara.'); d.cancel(t) }
       return this.onChange()
     }
     const z = this.zone(l.capture.cropPx), hits = this.mode === 'creator' ? match(this.scene.props, z) : []
@@ -167,7 +174,7 @@ export class App {
     const frame = this.live.freeze(t)
     if (!frame) { d.cancel(t); return this.warn('El fotograma de ese gesto ya no estaba disponible. Vuelve a enmarcar.') }
     let raw: Raw; const p = this.pre
-    if (p && t - p.t < 2.5) { const c = l.capture.cropPx, ix = Math.max(0, Math.min(c[0] + c[2], p.crop[0] + p.crop[2]) - Math.max(c[0], p.crop[0])) * Math.max(0, Math.min(c[1] + c[3], p.crop[1] + p.crop[3]) - Math.max(c[1], p.crop[1])); if (ix / (c[2] * c[3] + p.crop[2] * p.crop[3] - ix) > .85) { raw = p.raw; d.reframe(l, p.crop) } }
+    if (p && overlap(p.crop, l.capture.cropPx) > .85 && alike(p.thumb, thumb(frame, p.crop))) { raw = p.raw; d.reframe(l, p.crop) }
     raw ??= crop(uid('raw'), frame, l.capture.cropPx, this.cleanFrame, roomTint(frame, d.view.mirror)); this.pre = null
     try { await this.cutLayer(l, raw, d) } catch (e) { this.warn('No se pudo separar el objeto: ' + (e as Error).message); d.cancel(this.now()) }
     this.onChange()
@@ -229,8 +236,13 @@ export class App {
     } catch (e) { if (d.failStyle(r, (e as Error).message)) this.warn((e as Error).message) }
     this.onChange()
   }
-  /** Variante de biblioteca elegida para Cinematic. */
-  cineVariant: string | null = null
+  /** Textura preparada para Cinematic. Sin ella se usa el efecto local. */
+  cineTexture: { id: string; name: string; origin: Variant['origin']; blob: Blob; adj: Adj } | null = null
+  async setCineTexture(x: Blob | Variant | null) {
+    if (x instanceof Blob) { const b = await fromBlob(x); if (!hasRealAlpha(b)) throw new Error('La imagen no tiene fondo transparente real. Expórtala como PNG con alfa.'); this.cineTexture = { id: uid('tex'), name: (x as File).name ?? 'PNG importado', origin: 'prepared', blob: x, adj: { s: 1, dx: 0, dy: 0, r: 0 } } }
+    else { this.cineTexture = x && { id: x.id, name: styleName(x.style), origin: x.origin, blob: x.blob, adj: x.adj }; if (x) this.cine.style = x.style }
+    await this.cine.retexture()
+  }
   lastResult: { layer: string; style: StyleId; blob: Blob; simulated: boolean } | null = null
   /** Guarda el resultado aprobado como variante del objeto. */
   async keepResult() { const r = this.lastResult, l = this.director.take.layers.find(x => x.id === r?.layer); if (!r || !l) return; const p = await this.register(l); this.setVariant(p, { id: uid('var'), style: r.style, origin: r.simulated ? 'demo' : 'api', blob: r.blob, adj: { s: 1, dx: 0, dy: 0, r: 0 } }); this.lastResult = null; this.warn(`Variante guardada en ${p.name}.`, 'info') }
@@ -277,7 +289,7 @@ export class App {
   }
   fix() { if (this.scripted) return; this.director.fixHere(this.now()); this.onChange() }
   remove() { if (this.scripted) return; const g = this.director.active?.gen; if (g?.status === 'pending') this.edits.cancel(g.requestId); this.director.remove(this.now()); this.mask = null; this.onChange() }
-  undo(id?: string) { if (this.scripted) return; if (!this.director.undo(this.now(), id)) this.warn('No queda nada por deshacer.', 'info'); this.syncMask(); this.onChange() }
+  undo(id?: string) { if (this.scripted) return; const t = this.now(), own = id ?? this.director.active?.id; if (!(own && this.director.undo(t, own)) && (id || !this.director.undo(t))) this.warn('No queda nada por deshacer.', 'info'); this.syncMask(); this.onChange() }
   cancel() { if (this.scripted) return; const g = this.director.active?.gen, r = this.director.cancel(this.now()); if (r === 'solicitud' && g) this.edits.cancel(g.requestId); this.drag = null; this.candidates = null; this.onChange() }
   select(id: string) { this.director.select(this.now(), id); this.syncMask(); this.onChange() }
   private syncMask() { const l = this.director.active, r = l && this.raws.get(l.id); if (!l?.assets || !r) { this.mask = null; return } const d = ctx(l.assets.orig, true).getImageData(0, 0, r.w, r.h).data, a = new Float32Array(r.w * r.h); for (let i = 0; i < a.length; i++) a[i] = d[4 * i + 3] / 255; this.mask = new MaskEdit(r, a, seeds(l.capture)) }
