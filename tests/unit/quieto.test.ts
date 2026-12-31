@@ -16,3 +16,10 @@ test('al bajar una mano, el último cuadro sirve tres segundos', () => {
   expect(d.state).toBe('Buscar'); expect(d.captureLast(t)).not.toBeNull(); expect(caps.length).toBe(1); expect(d.state).toBe('Recorte')
   const e = nuevo('wink'); for (t = 0; t < 1; t += .066) ver(e.d, t); for (; t < 5; t += .066) ver(e.d, t, 0, true); expect(e.d.captureLast(t)).toBeNull()
 })
+test('las manos que formaron el cuadro no toman el recorte hasta apartarse', () => {
+  const { d } = nuevo('still'); let t = 0; for (; d.state !== 'Recorte' && t < 4; t += .066) ver(d, t)
+  const l = d.active!; d.resolveCapture(l.capture.id, { bounds: [0, 0, 1, 1], base: { x: .5, y: 1 }, doubt: null } as any, t); expect(d.state).toBe('Copia')
+  const pinza = (x: number, y: number): Hand => { const h = mano(x, y, 1); h[4] = { x: x + 8, y: y + 10 }; return h }
+  for (let k = 0; k < 10; k++, t += .066) d.observe({ t, left: pinza(320, 640), right: null, face: null }); expect(d.state).toBe('Copia'); expect(d.over).toBeNull()
+  for (let k = 0; k < 10; k++, t += .066) d.observe({ t, left: pinza(520, 800), right: null, face: null }); expect(d.state).toBe('Movimiento')
+})

@@ -30,7 +30,7 @@ export type Cue = {
 export type XF = { x: number; y: number; s: number; a: number }
 export type Hand = Pt[]
 export type Face = {
-  blinkL: number; blinkR: number; jaw: number; pitch: number
+  blinkL: number; blinkR: number; jaw: number; pitch: number; /** Inclinación de los ojos en la imagen sin espejo, en grados. Negativa hacia el hombro derecho de la persona. */ roll?: number
   /** Caja en el espacio de composición. */
   box: [number, number, number, number]
 }

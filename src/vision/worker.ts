@@ -33,7 +33,7 @@ function detect(m: { bitmap: ImageBitmap; ms: number }) {
     if (!f) return { face: null, ms: performance.now() - t0 }
     const b = Object.fromEntries(r.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score])), M = r.facialTransformationMatrixes[0]?.data
     const xs = f.map(p => p.x), ys = f.map(p => p.y)
-    return { face: { blinkL: b.eyeBlinkLeft ?? 0, blinkR: b.eyeBlinkRight ?? 0, jaw: b.jawOpen ?? 0, pitch: M ? Math.atan2(M[6], M[10]) * 180 / Math.PI : 0, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, ms: performance.now() - t0 }
+    return { face: { blinkL: b.eyeBlinkLeft ?? 0, blinkR: b.eyeBlinkRight ?? 0, jaw: b.jawOpen ?? 0, roll: Math.atan2((f[263].y - f[33].y) * m.bitmap.height, (f[263].x - f[33].x) * m.bitmap.width) * 180 / Math.PI, pitch: M ? Math.atan2(M[6], M[10]) * 180 / Math.PI : 0, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, ms: performance.now() - t0 }
   } finally { m.bitmap.close() }
 }
 export type Stroke2 = { add: boolean; pts: { x: number; y: number }[] }
@@ -53,7 +53,7 @@ function segment(m: { imageId: string; bitmap: ImageBitmap | null; strokes: Stro
   if (m.imageId !== imageId) throw new Error('El recorte ya no está cargado.')
   // Un clic se convierte en un trazo mínimo: el modelo descarta trazos de longitud cero.
   const mask = s.segment(m.strokes.map(k => ({ brushMode: (k.add ? 1 : 2) as 1, isCompleted: true, point: k.pts.length > 1 ? k.pts : [0, .006, .012, .018].map(d => ({ x: Math.min(1, k.pts[0].x + d), y: Math.min(1, k.pts[0].y + d / 2) })) })))
-  const v = mask.getAsFloat32Array(), mw = mask.width, mh = mask.height; let a: Float32Array = new Float32Array(W0 * H0)
+  const tm = performance.now() - t0, v = mask.getAsFloat32Array(), tr = performance.now() - t0, mw = mask.width, mh = mask.height; let a: Float32Array = new Float32Array(W0 * H0)
   for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
     const u = Math.min(mw - 1.001, Math.max(0, (x + .5) * mw / W0 - .5)), w = Math.min(mh - 1.001, Math.max(0, (y + .5) * mh / H0 - .5)), i = u | 0, j = w | 0, p = u - i, q = w - j, o = j * mw + i
     a[y * W0 + x] = (v[o] * (1 - p) + v[o + 1] * p) * (1 - q) + (v[o + mw] * (1 - p) + v[o + mw + 1] * p) * q
@@ -62,7 +62,7 @@ function segment(m: { imageId: string; bitmap: ImageBitmap | null; strokes: Stro
   const r = guided(L, a, W0, H0, Math.max(2, Math.round(Math.max(W0, H0) / 170)), 4e-4)
   // Mezcla: el interior seguro no se perfora y el exterior lejano no deja velo.
   for (let i = 0; i < r.length; i++) { const k = a[i]; r[i] = k > .97 ? 1 : k < .03 ? 0 : Math.min(1, Math.max(0, (r[i] - .12) / .76)) }
-  return { alpha: r, w: W0, h: H0, mask: [mw, mh], ms: performance.now() - t0 }
+  return { alpha: r, w: W0, h: H0, mask: [mw, mh], parts: [tm, tr], ms: performance.now() - t0 }
 }
 g.onmessage = async (e: MessageEvent) => {
   const m = e.data

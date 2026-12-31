@@ -77,6 +77,12 @@ export class Director {
     for (const l of this.take.layers) if (l.tRemoved === null && l.assets) { const xf = xfAt(l, t); if (!inside(p, this.box(l, xf, T.reach))) continue; const d = Math.hypot(p.x - xf.x, p.y - xf.y); if (d < best) { best = d; r = l } }
     return r
   }
+  /** Las manos que formaron el cuadro no toman el recorte hasta que se apartan de donde estaban o dejan de verse. */
+  private stuck: { l: Pt | null; r: Pt | null; lt: number; rt: number } = { l: null, r: null, lt: 0, rt: 0 }
+  private unstick(t: number, h: Hand | null, k: 'l' | 'r'): Hand | null {
+    const s = this.stuck, at = s[k], tk = k === 'l' ? 'lt' as const : 'rt' as const; if (!at) return h
+    if (h) s[tk] = t; if (h ? Math.hypot(h[8].x - at.x, h[8].y - at.y) > 130 : t - s[tk] > .3) { s[k] = null; return h } return null
+  }
   private pinches(t: number, left: Hand | null, right: Hand | null) {
     const busy = this.state === 'Recorte' || this.state === 'Corregir', framing = this.state === 'Buscar' || this.state === 'Armado'
     if (!this.handy || busy) { this.over = null; return busy ? null : { a: this.pl.update(t, left), b: this.pr.update(t, right) } }
@@ -93,7 +99,7 @@ export class Director {
   observe(o: Observation) {
     this.take.track.push(o)
     if (!this.gestures) return
-    const { t, left, right } = o, P = this.handy ? this.pinches(t, left, right) : null, L = this.active
+    const { t } = o, free = this.handy && this.state !== 'Buscar' && this.state !== 'Armado', left = free ? this.unstick(t, o.left, 'l') : o.left, right = free ? this.unstick(t, o.right, 'r') : o.right, P = this.handy ? this.pinches(t, left, right) : null, L = this.active
     if (this.state === 'Buscar' || this.state === 'Armado') {
       let q = left && right ? quadFrom(left, right) : null
       // Una detección fallida no desarma el marco: se conserva la última pose un instante.
@@ -123,7 +129,7 @@ export class Director {
     if (this.handy) {
       if (this.state === 'Movimiento') this.over = { id: L.id, held: true }
       // Un recorte ya movido queda donde se soltó. Al volver con las dos manos abiertas empieza otro marco.
-      else if (this.state === 'Copia' && L.tGrab !== null) {
+      else if (this.state === 'Copia' && (L.tGrab !== null || !this.over)) {
         if (left || right) this.handsGone = NaN; else if (Number.isNaN(this.handsGone)) this.handsGone = t; else if (t - this.handsGone > .6) this.gone = true
         if (this.gone && left && right && !a.on && !b.on) { this.settle(t - .001, L, false); this.over = null; this.another(t); return }
       }
@@ -137,7 +143,7 @@ export class Director {
     if (this.gripKey && (this.gripKey.includes('L') && !pa || this.gripKey.includes('R') && !pb)) {
       if (a.lost || b.lost) this.grip = null
       // Si la mano no vuelve, el recorte queda suelto donde estaba.
-      if (this.handy) { if (Number.isNaN(this.away)) this.away = t; else if (t - this.away > 1) { this.pl.reset(); this.pr.reset(); this.release(t) } }
+      if (this.handy) { if (Number.isNaN(this.away)) this.away = t; else if (t - this.away > .6) { this.pl.reset(); this.pr.reset(); this.release(t) } }
       return
     }
     this.away = NaN
@@ -212,6 +218,7 @@ export class Director {
     }
     this.save(l, null)
     this.take.layers.push(l); this.take.activeId = l.id; this.manual = null; this.seed = null
+    { const L = this.take.track.obs.at(-1); this.stuck = { l: L?.left?.[8] ?? null, r: L?.right?.[8] ?? null, lt: t, rt: t } }
     this.state = 'Recorte'; this.stable = null; this.pl.reset(); this.pr.reset(); this.log(t, 'captura', l)
     this.hooks.onCapture(l, t)
     return l

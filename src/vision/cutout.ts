@@ -5,7 +5,7 @@ import { box, derive, judge } from './derive.ts'
 import { clamp } from '../geometry/quad.ts'
 import type { Stroke2, Task } from './vision.ts'
 export const MAX = 720
-export type Raw = { id: string; w: number; h: number; image: Bmp; rgba: Uint8ClampedArray; clean: Bmp | null; tint?: Tint }
+export type Raw = { id: string; w: number; h: number; image: Bmp; rgba: Uint8ClampedArray; clean: Bmp | null; tint?: Tint; /** Instante del fotograma recortado. */ at?: number }
 /** Recorta del fotograma inmutable. Nunca lee el video en curso. */
 export function crop(id: string, frame: Bmp, c: [number, number, number, number], clean: Bmp | null, tint?: Tint): Raw {
   const k = Math.min(1, MAX / Math.max(c[2], c[3])), w = Math.round(c[2] * k), h = Math.round(c[3] * k)

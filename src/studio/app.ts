@@ -1,10 +1,12 @@
+import { Windows } from '../render/windows.ts'
+import { withoutHands } from '../vision/hands.ts'
 import { Playhead } from '../scene/playhead.ts'
 import { H, STYLES, W, type Face, type Hand, type Quad, type Source, type StyleId, type XF } from '../types.ts'
 import { drawCover, pointerToComp, orientedSize, project, unproject, type Rot, type View } from '../geometry/project.ts'
 import { bounds, centroid, clamp, dist, type Box } from '../geometry/quad.ts'
 import { grip, manipulate, type Grip } from '../geometry/transform.ts'
 import { Director, uid, type Request } from '../scene/director.ts'
-import { NEUTRAL, calibrate, palm, validateCalib, type ConfirmMode } from '../scene/gestures.ts'
+import { NEUTRAL, TiltDetector, calibrate, palm, validateCalib, type ConfirmMode } from '../scene/gestures.ts'
 import { Track, xfAt, type Bmp, type LayerTake, type Styled } from '../scene/take.ts'
 import { Renderer, type Paint } from '../render/renderer.ts'
 import { ctx, make, type Ctx } from '../render/canvas.ts'
@@ -83,16 +85,17 @@ export class App {
   }
   draw() {
     const t0 = performance.now(), t = this.shown(), d = this.current(); if (!d) return this.blank()
-    const p: Paint = { background: () => {}, take: d.take, t, hud: this.hud, guides: this.guides && !this.rec.active, manual: d.manual ?? undefined, confirm: d.confirm.progress, count: d.confirm.mode === 'still' && d.confirm.progress > .02 && !this.rec.active ? Math.ceil(3 * (1 - d.confirm.progress)) : 0, tag: this.mode === 'demo' ? 'SIM' : undefined, over: d.over ? { ...d.over, text: !this.rec.active } : undefined, reduced: this.reduced }
+    const p: Paint = { background: () => {}, take: d.take, t, hud: this.hud, guides: this.guides && !this.rec.active, manual: d.manual ?? undefined, confirm: d.confirm.progress, count: this.frameCount(d), tag: this.mode === 'demo' ? 'SIM' : undefined, over: d.over ? { ...d.over, text: !this.rec.active } : undefined, reduced: this.reduced }
     if (this.mode === 'demo') { const f = this.demo.frame(t, this.scripted); p.background = c => c.drawImage(f, 0, 0, W, H); if (this.scripted) p.confirm = t > 1.4 && t < 1.77 ? clamp((t - 1.5) / .18) : 0 }
     else if (this.mode === 'cinematic') { if (!this.cine.ready) return this.blank(); p.background = c => this.cine.draw(c) }
-    else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); const pn = performance.now(); if (f !== this.lastFrame) { this.lastFrame = f; this.seenAt.push(pn); while (pn - this.seenAt[0] > 3000) this.seenAt.shift() } this.lastPaint = pn; p.background = c => this.live.draw(c, f); const fx = this.handFx; if (fx !== 'no') p.portal = c => { if (fx === 'invisible') this.fitPlate(c); this.portal.draw(c, this.portalQuads(d, t), fx, t) } }
-    this.renderer.paint(p); this.rec.frame(); this.foley.advance(d.take, t)
+    else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); const pn = performance.now(); if (f !== this.lastFrame) { this.lastFrame = f; this.seenAt.push(pn); while (pn - this.seenAt[0] > 3000) this.seenAt.shift() } this.lastPaint = pn; p.background = c => { this.live.draw(c, f); this.windows.draw(c, t, !this.rec.active); this.drawShot(c) }; const fx = this.handFx; if (fx !== 'no' && fx !== 'video') p.portal = c => { if (fx === 'invisible') this.fitPlate(c); this.portal.draw(c, this.portalQuads(d, t), fx, t) } }
+    this.renderer.paint(p); this.drawToast(); this.rec.frame(); this.foley.advance(d.take, t)
     if (this.lat && t >= this.lat.t - .001) { this.latency = performance.now() - this.latAt; this.lat = null }
     this.measure(t0)
   }
   private latAt = 0
-  readonly portal = new Portal(); handFx: FxId | 'no' = 'cyber'
+  private frameCount(d: Director) { const v = this.handFx === 'video' && d.source !== 'demo' && this.mode !== 'cinematic', k = v ? this.windows.still.progress : d.confirm.mode === 'still' && !this.rec.active ? d.confirm.progress : 0; return k > .02 ? Math.ceil(3 * (1 - k)) : 0 }
+  readonly portal = new Portal(); handFx: FxId | 'no' | 'video' = 'cyber'
   /** El portal acompaña el encuadre. Después de capturar deja la escena limpia para el objeto. */
   private portalQuads(d: Director, t: number): Quad[] {
     if (d.state !== 'Buscar' && d.state !== 'Armado') return []
@@ -140,7 +143,29 @@ export class App {
   }
   /** Como en Finger Quad: cada vez que las manos vuelven, aparece otro filtro. */
   fxShuffle = false; private fxGone = -1
-  nextFx(skipNone = false) { if (skipNone) { const F = FX.filter(f => f.id !== 'invisible' || this.hasPlate); this.handFx = F[(F.findIndex(f => f.id === this.handFx) + 1) % F.length].id; return this.onChange() } const F = FX.filter(f => f.id !== 'invisible' || this.hasPlate), i = F.findIndex(f => f.id === this.handFx); this.handFx = i === F.length - 1 ? 'no' : F[i + 1].id; this.onChange() }
+  nextFx(skipNone = false) { this.stepFx(1, skipNone) }
+  private toast = { text: '', at: -9e9 }; private tilt = new TiltDetector(); tiltOn = true
+  /** Con ventanas de video, el mismo gesto elige el próximo país. */
+  stepFx(dir: number, skipNone = false) {
+    const V = this.windows
+    if (this.handFx === 'video') { if (!V.clips.length) return; V.next = (V.next + dir + V.clips.length) % V.clips.length; V.warm(); this.toast = { text: V.clips[V.next].name, at: performance.now() }; return this.onChange() }
+    const F: (FxId | 'no')[] = FX.filter(f => f.id !== 'invisible' || this.hasPlate).map(f => f.id); if (!skipNone) F.push('no')
+    const i = F.indexOf(this.handFx); this.handFx = F[(i < 0 ? 0 : i + dir + F.length) % F.length]; this.toast = { text: FX.find(f => f.id === this.handFx)?.name ?? 'Sin efecto', at: performance.now() }; this.onChange()
+  }
+  /** Nombre del filtro o país por un instante. No entra en la grabación. */
+  private drawToast() {
+    const k = (performance.now() - this.toast.at) / 1100; if (k >= 1 || this.rec.active) return; const c = ctx(this.canvas); c.save(); c.setTransform(this.canvas.width / W, 0, 0, this.canvas.height / H, 0, 0); c.globalAlpha = Math.min(1, (1 - k) * 3)
+    c.font = '700 62px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; const w = c.measureText(this.toast.text).width + 80; c.fillStyle = 'rgba(11,18,18,.78)'; c.beginPath(); c.roundRect(W / 2 - w / 2, 1560, w, 110, 55); c.fill(); c.fillStyle = '#D6FF4B'; c.fillText(this.toast.text, W / 2, 1617); c.restore()
+  }
+  // ── Ventanas de video ─────────────────────────────────────
+  readonly windows = new Windows()
+  /** Lo que se vio al capturar queda congelado dentro del cuadro mientras se separa el recorte. */
+  private shot: { d: Director; q: Quad; img: Bmp; at: number } | null = null
+  private drawShot(c: Ctx) {
+    const s = this.shot; if (!s) return; if (s.d !== this.director || this.director.state !== 'Recorte') { this.shot = null; return }
+    const p = new Path2D(); s.q.forEach((v, i) => i ? p.lineTo(v.x, v.y) : p.moveTo(v.x, v.y)); p.closePath(); c.save(); c.save(); c.clip(p); c.drawImage(s.img, 0, 0, W, H); const e = (performance.now() - s.at) / 1000, f = Math.max(0, 1 - e / .35); if (f) { c.fillStyle = `rgba(255,255,255,${f * .9})`; c.fillRect(0, 0, W, H) }
+    const b = bounds(s.q), y = b[1] + b[3] * (e * .8 % 1), g = c.createLinearGradient(0, y - 90, 0, y); g.addColorStop(0, 'rgba(214,255,75,0)'); g.addColorStop(1, 'rgba(214,255,75,.4)'); c.fillStyle = g; c.fillRect(b[0], y - 90, b[2], 90); c.restore(); c.lineWidth = 6; c.strokeStyle = '#D6FF4B'; c.stroke(p); c.restore()
+  }
   private measure(t0: number) {
     void t0; this.times.push(performance.now()); while (this.times.length > 2 && this.times.at(-1)! - this.times[0] > 3000) this.times.shift()
     if (this.times.length > 20 && this.times.length % 10 === 0) { const g = this.times.slice(1).map((v, i) => v - this.times[i]).sort((a, b) => a - b); this.p95 = g[Math.floor(g.length * .95)]; this.fps = 1000 * g.length / (this.times.at(-1)! - this.times[0]) }
@@ -183,10 +208,10 @@ export class App {
   private async startVision() {
     this.closeVision(); this.head.reset(); this.visionState = 'cargando'; this.visionError = ''; this.onChange()
     const p = this.pump = new Pump(this.live.view, o => {
-      const before = this.director.cues.length; this.head.seen(o.t, this.live.now()); this.director.observe(o); this.prepare(o.t); p.faceEvery = this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
+      const before = this.director.cues.length; this.head.seen(o.t, this.live.now()); const vid = this.handFx === 'video', V = this.windows, was = V.over?.held; this.director.gate.confirm = !vid; V.observe(o.t, o.left, o.right, vid && ['Buscar', 'Armado'].includes(this.director.state)); this.director.observe(V.over?.held || was ? { ...o, left: null, right: null } : o); if (V.over?.held || was) this.director.take.track.obs[this.director.take.track.obs.length - 1] = o; this.prepare(o.t); p.faceEvery = this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
       if (this.director.cues.length > before) this.mark(o.t)
     }, e => { this.visionError = e })
-    p.onFace = (t, f) => { if (this.calibrating && f) this.calibrating.faces.push(f); const d = this.director, n = d.cues.length; d.faceFeed = d.handy = true; d.see(t, f); if (d.cues.length > n) this.mark(t) }
+    p.onFace = (t, f) => { if (this.calibrating && f) this.calibrating.faces.push(f); const d = this.director, n = d.cues.length; d.faceFeed = d.handy = true; d.see(t, f); const tl = this.tiltOn && !['Recorte', 'Movimiento'].includes(d.state) ? this.tilt.update(t, f) : 0; if (tl) { d.confirm.hold(t); this.windows.still.hold(t); this.stepFx(tl) } if (d.cues.length > n) this.mark(t) }
     this.seg = new Task('segment')
     const r = await Promise.allSettled([p.hand.boot(), p.face.boot(), this.seg.boot()]); if (this.pump !== p) return
     const bad = r.map((x, i) => x.status === 'rejected' ? ['manos', 'rostro', 'recorte'][i] + ': ' + x.reason.message : '').filter(Boolean)
@@ -217,6 +242,7 @@ export class App {
   private prepare(t: number) {
     const d = this.director; if (d.state !== 'Armado' || !d.quad || !this.seg?.ready || this.preBusy) return
     // Codificar el recorte ocupa la gráfica y ciega la detección hasta 2 s: con un rostro a la vista, primero está el guiño.
+    if (this.handFx === 'video' || d.confirm.mode === 'still') return // aquí adelantarlo frenaría la cuenta
     if (this.pump?.face.ready && d.take.track.obs.at(-1)?.face) return
     const o = d.take.track.obs, a = o.at(-1), b = o.at(-6); if (!a?.left || !a.right || !b?.left || !b.right || dist(a.left[8], b.left[8]) + dist(a.right[8], b.right[8]) + dist(a.left[4], b.left[4]) + dist(a.right[4], b.right[4]) > 60) return
     const src = d.quad.map(p => unproject(d.view, p)) as Quad, seedPx = unproject(d.view, centroid(d.quad)), [w, h] = orientedSize(d.view), bb = bounds(src), m = .12, x = clamp(bb[0] - bb[2] * m, 0, w) | 0, y = clamp(bb[1] - bb[3] * m, 0, h) | 0, box: Box = [x, y, (clamp(bb[0] + bb[2] * (1 + m), 0, w) | 0) - x, (clamp(bb[1] + bb[3] * (1 + m), 0, h) | 0) - y]
@@ -224,7 +250,7 @@ export class App {
     const same = this.pre && overlap(this.pre.crop, box) > .88; if (same && t - this.pre!.seen < 2) return
     const frame = this.live.freeze(t); if (!frame) return
     if (same && alike(this.pre!.thumb, thumb(frame, this.pre!.crop))) { this.pre!.seen = t; return }
-    const raw = crop(uid('pre'), frame, box, this.cleanFrame, roomTint(frame, d.view.mirror)); this.preBusy = true
+    const raw = crop(uid('pre'), frame, box, this.cleanFrame, roomTint(frame, d.view.mirror)); raw.at = t; this.preBusy = true
     createImageBitmap(raw.image).then(b => this.seg!.call('encode', { imageId: raw.id, bitmap: b }, [b])).then(() => { if (d !== this.director || !this.seg) return; const strokes = seeds({ cropPx: box, polygonPx: src, seedPx }), cut = segment(this.seg, raw, strokes); cut.catch(() => {}); this.pre = { raw, crop: box, seen: t, thumb: thumb(frame, box), strokes, cut } }).catch(() => {}).finally(() => { this.preBusy = false })
   }
   private async onCapture(l: LayerTake, t: number) {
@@ -238,6 +264,7 @@ export class App {
     if (hits.length > 1) { this.candidates = { layer: l, props: hits }; this.warn('Hay dos objetos registrados en esa zona. Elige uno en el inspector.', 'info') }
     if (hits.length === 1) return this.useProp(l, hits[0])
     const frame = this.live.freeze(t) ?? (this.live.ring[0] ? this.live.freeze(this.live.ring[0].t) : null) // si la detección tardó, sirve el cuadro más antiguo que queda
+    if (frame && d.handy) { const o = make(W, H); drawCover(ctx(o), frame, { ...d.view, rot: 0, rawW: frame.width, rawH: frame.height }); this.shot = { d, q: l.lockQuad, img: o, at: performance.now() } }
     if (!frame) { d.cancel(t); return this.warn('El fotograma de ese gesto ya no estaba disponible. Vuelve a enmarcar.') }
     let raw: Raw; const p = this.pre
     if (p && overlap(p.crop, l.capture.cropPx) > .8 && alike(p.thumb, thumb(frame, p.crop))) { raw = p.raw; d.reframe(l, p.crop) }
@@ -248,7 +275,11 @@ export class App {
     this.onChange()
   }
   private async cutLayer(l: LayerTake, raw: Raw, d: Director, early: Promise<Cut> | null = null) {
-    const s = seeds(l.capture), c = await (early ?? segment(this.seg, raw, s)); if (d !== this.director) return
+    const s = seeds(l.capture); let c = await (early ?? segment(this.seg, raw, s)); if (d !== this.director) return
+    if (d.handy) { // los dedos que forman el cuadro no son parte del objeto
+      const [cx, cy, cw, ch] = l.capture.cropPx, own = (p: { x: number; y: number }) => { const u = unproject(d.view, p); return { x: (u.x - cx) / cw * raw.w, y: (u.y - cy) / ch * raw.h } }, hs = (['left', 'right'] as const).map(k => d.take.track.hand(k, raw.at ?? l.tLock)?.h.map(own)).filter(h => !!h)
+      const alpha = c.alpha.slice(), cut = withoutHands(alpha, raw.w, raw.h, hs, { x: (l.capture.seedPx.x - cx) / cw * raw.w, y: (l.capture.seedPx.y - cy) / ch * raw.h }); if (cut > 0 && cut < .7) c = { ...c, alpha } // si casi todo era mano, el objeto era la mano
+    }
     this.raws.set(l.id, raw); const a = build(raw.id, raw, c)
     if (d.resolveCapture(l.capture.id, a, this.now())) { this.mask = new MaskEdit(raw, c.alpha, s); if (a.doubt) this.warn(a.doubt, 'info') }
   }
@@ -353,7 +384,9 @@ export class App {
   // ── Órdenes ───────────────────────────────────────────────
   confirm() {
     const d = this.director; if (this.scripted) { this.toggle(); return } if (this.mode === 'cinematic') { this.cine.playing = !this.cine.playing; return this.onChange() }
-    const t = this.shown(); if (d.captureLast(t)) { /* el último cuadro firme */ } else if (d.state === 'Armado' || d.manual) { if (!d.capture(t)) this.warn('El marco todavía no es válido. Ábrelo un poco más.', 'info') } else if (d.state === 'Corregir') d.accept(); else if (d.state === 'Recorte') this.warn('Ya capturé. Estoy separando el recorte, tarda unos segundos.', 'info'); else if (['Copia', 'Movimiento', 'Fijo'].includes(d.state)) this.warn('No capturé: ya hay un recorte en escena. Pulsa N para enmarcar otro.', 'info'); else if (d.state === 'Buscar') this.warn(this.hands ? 'No capturé: todavía no hay un cuadro. Fórmalo con índices y pulgares hasta que diga que está listo.' : 'Arrastra un rectángulo alrededor del objeto.', 'info'); this.onChange()
+    const t = this.shown()
+    if (this.handFx === 'video' && this.live.active) { if (d.manual) { this.windows.add(d.manual, t); d.manual = null } else if (!this.windows.now(t)) this.warn(this.windows.clips.length ? 'Forma un cuadro con los dedos para abrir un video.' : 'Todavía no hay videos. Agrega los tuyos en «Ventanas de video».', 'info'); return this.onChange() }
+    if (d.captureLast(t)) { /* el último cuadro firme */ } else if (d.state === 'Armado' || d.manual) { if (!d.capture(t)) this.warn('El marco todavía no es válido. Ábrelo un poco más.', 'info') } else if (d.state === 'Corregir') d.accept(); else if (d.state === 'Recorte') this.warn('Ya capturé. Estoy separando el recorte, tarda unos segundos.', 'info'); else if (['Copia', 'Movimiento', 'Fijo'].includes(d.state)) this.warn('No capturé: ya hay un recorte en escena. Pulsa N para enmarcar otro.', 'info'); else if (d.state === 'Buscar') this.warn(this.hands ? 'No capturé: todavía no hay un cuadro. Fórmalo con índices y pulgares hasta que diga que está listo.' : 'Arrastra un rectángulo alrededor del objeto.', 'info'); this.onChange()
   }
   fix() { if (this.scripted) return; this.director.fixHere(this.now()); this.onChange() }
   remove() { if (this.scripted) return; const g = this.director.active?.gen; if (g?.status === 'pending') this.edits.cancel(g.requestId); this.director.remove(this.now()); this.mask = null; this.onChange() }
@@ -378,18 +411,22 @@ export class App {
   private down(e: PointerEvent) {
     if (this.scripted || e.button) return; if (this.mode === 'cinematic') { const p = this.pt(e); this.drag = { kind: 'rect', a: p }; return }
     const d = this.director, p = this.pt(e), t = this.now(), l = d.hit(t, p); this.canvas.setPointerCapture(e.pointerId)
+    if (!l && this.windows.down(p)) return
     if (l) { if (l.id !== d.take.activeId) this.select(l.id); this.drag = { kind: 'layer', g: grip([p], xfAt(l, t)) }; return }
     if (d.manual && !e.shiftKey && Math.abs(p.x - (d.manual[0].x + d.manual[1].x) / 2) < (d.manual[1].x - d.manual[0].x) / 2 && Math.abs(p.y - (d.manual[0].y + d.manual[3].y) / 2) < (d.manual[3].y - d.manual[0].y) / 2) { d.seed = p; return this.onChange() }
     if (d.state === 'Fijo') this.another(); if (d.state === 'Buscar' || d.state === 'Armado') this.drag = { kind: 'rect', a: p }
   }
   private rect(a: { x: number; y: number }, b: { x: number; y: number }): Quad { const x0 = clamp(Math.min(a.x, b.x), 0, W), x1 = clamp(Math.max(a.x, b.x), 0, W), y0 = clamp(Math.min(a.y, b.y), 0, H), y1 = clamp(Math.max(a.y, b.y), 0, H); return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }
   private moveTo(e: PointerEvent) {
+    if (this.windows.move(this.pt(e))) return
     if (!this.drag) return; const p = this.pt(e), d = this.director
     if (this.drag.kind === 'rect') { const q = this.rect(this.drag.a, p); if (dist(this.drag.a, p) > 24) { if (this.mode === 'cinematic') this.cine.manual(q); else { d.manual = q; d.seed = null } } }
     else { if (d.state !== 'Movimiento') { if (dist(this.drag.g.p[0], p) < 6) return; d.begin(this.now()); this.onChange() } d.put(this.now(), manipulate(this.drag.g, [p])) }
   }
   private up(e: PointerEvent) {
+    if (this.windows.up()) return
     const g = this.drag; this.drag = null; if (!g) return
+    if (g.kind === 'rect' && this.handFx === 'video' && this.live.active && this.director.manual) { this.windows.add(this.director.manual, this.now()); this.director.manual = null; return this.onChange() }
     if (g.kind === 'layer') { if (this.director.state === 'Movimiento') this.director.end(this.now()) }
     else if (this.mode === 'demo' && dist(g.a, this.pt(e)) < 24) { const o = this.demo.objectAt(g.a); if (o) { const h = { planta: 420, taza: 190, lampara: 350 }[o.name] * o.s, w = { planta: 215, taza: 110, lampara: 122 }[o.name] * o.s; this.director.manual = this.rect({ x: o.x - w, y: o.y - h }, { x: o.x + w, y: o.y + 26 }) } }
     this.onChange()

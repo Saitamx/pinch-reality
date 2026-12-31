@@ -21,7 +21,7 @@ export const palm = (h: Hand) => Math.max(dist(h[5], h[17]), .55 * dist(h[0], h[
 export const pinchPoint = (h: Hand): Pt => mid(h[4], h[8])
 export const curled = (h: Hand) => [8, 12, 16, 20].every(i => dist(h[i], h[0]) < dist(h[i - 2], h[0]) * .98) && dist(h[4], h[9]) < palm(h) * .9
 export class PinchDetector {
-  on = false; private seen = -1; private off = NaN
+  on = false; private seen = -1; private off = NaN; private low = 1; private fist = false
   /** `null` = mano perdida: conserva el estado, no interpreta la pérdida como soltar. */
   update(t: number, h: Hand | null, easy = false): { on: boolean; lost: boolean } {
     if (!h) return { on: this.on, lost: t - this.seen > T.hold }
@@ -29,8 +29,9 @@ export class PinchDetector {
     const r = dist(h[4], h[8]) / palm(h)
     if (!easy) { this.off = NaN; this.on = this.on ? r < T.pinchOut : r < T.pinchIn; return { on: this.on, lost: false } }
     // Sobre un recorte basta acercar los dedos o cerrar la mano. Una lectura suelta con los dedos abiertos no lo deja caer.
-    const near = r < (this.on ? T.easyOut : T.easyIn) || curled(h)
-    if (near) { this.on = true; this.off = NaN } else if (this.on) { if (Number.isNaN(this.off)) this.off = t; if (t - this.off >= T.drop) { this.on = false; this.off = NaN } }
+    // Para soltar basta abrir un poco respecto de lo más cerrado que estuvo, sin tener que separar del todo los dedos.
+    const c = curled(h), near = this.on ? this.fist ? c : r < Math.min(T.easyOut, Math.max(T.easyIn, this.low + .24)) : r < T.easyIn || c
+    if (near) { if (!this.on) { this.fist = c && r >= T.easyIn; this.low = r } this.low = Math.min(this.low, r); this.on = true; this.off = NaN } else if (this.on) { if (Number.isNaN(this.off)) this.off = t; if (t - this.off >= T.drop) { this.on = false; this.off = NaN } }
     return { on: this.on, lost: false }
   }
   reset() { this.on = false; this.off = NaN }
@@ -44,7 +45,7 @@ export class FistDetector {
     return false
   }
 }
-export type ConfirmMode = 'wink' | 'nod' | 'mouth' | 'still'
+export type ConfirmMode = 'wink' | 'nod' | 'mouth' | 'still' | 'none'
 /** Una sola vía de confirmación activa. Exige volver a neutral y 900 ms antes de rearmar. */
 export class ConfirmDetector {
   mode: ConfirmMode = 'wink'; calib: Calib = NEUTRAL
@@ -54,6 +55,7 @@ export class ConfirmDetector {
   private t0 = 0; private side: 'L' | 'R' = 'L'; private last = -9; private seen = -9
   reset() { this.st = 'spent'; this.progress = 0 }
   update(t: number, f: Face | null): boolean {
+    if (this.mode === 'none') return false
     if (this.mode === 'still') { // el guiño también vale, sin tocar la cuenta del cuadro
       if (!f) { if (t - this.seen > T.lost) this.st = 'spent'; return false }
       const p = this.progress; this.seen = t; const ok = this.wink(t, f); if (!ok) this.progress = p; return ok
@@ -62,10 +64,14 @@ export class ConfirmDetector {
     this.seen = t
     return this.mode === 'wink' ? this.wink(t, f) : this.pulse(t, f)
   }
+  private wait = -9
+  /** Quien está eligiendo filtro no quiere capturar todavía. */
+  hold(t: number, s = 2) { this.wait = t + s; if (this.mode === 'still') { this.pose = null; this.progress = 0 } }
   private pose: { q: Quad; t: number; seen: number } | null = null
   /** Sin rostro ni teclado: mantener el cuadro quieto. Un movimiento amplio reinicia la espera. */
   still(t: number, q: Quad | null): boolean {
     if (this.mode !== 'still') return false
+    if (t < this.wait) q = null
     if (!q) { this.pose = null; this.progress = 0; return false }
     const p = this.pose; if (!p || t < p.t || t - p.seen > .4 || Math.max(...q.map((c, i) => dist(c, p.q[i]))) > T.move) { this.pose = { q, t, seen: t }; this.progress = 0; return false }
     p.seen = t; this.progress = Math.min(1, (t - p.t) / T.still); if (this.progress < 1) return false
@@ -105,6 +111,23 @@ export class ConfirmDetector {
     this.progress = Math.min(1, dt / T.mouth)
     if (off) { this.reset(); return false }
     return dt >= T.mouth ? this.fire(t) : false
+  }
+}
+/** Inclinar levemente la cabeza hacia un hombro. Se mide contra la postura habitual y se rearma al volver, así que admite varios seguidos. */
+export class TiltDetector {
+  private base = NaN; private t = 0; private n = 0; private side = 0; private armed = true; private since = 0
+  reset() { this.base = NaN; this.n = 0; this.armed = true }
+  /** 1 = hacia su derecha, -1 = hacia su izquierda, 0 = nada. */
+  update(t: number, f: Face | null): number {
+    if (!f || f.roll === undefined) { if (t - this.t > .6) this.n = 0; return 0 }
+    if (Number.isNaN(this.base) || t - this.t > 2 || t < this.t) { this.base = f.roll; this.armed = true; this.n = 0 }
+    const dt = Math.min(.2, t - this.t), d = f.roll - this.base, s = d < 0 ? 1 : -1, m = Math.abs(d); this.t = t
+    // La postura habitual sigue a la persona. Si se queda inclinada, esa pasa a ser la nueva.
+    if (m < 5) this.base += d * (1 - Math.exp(-dt / 2)); else if (!this.armed && t - this.since > 1.6) { this.base = f.roll; this.armed = true; this.n = 0; return 0 }
+    if (!this.armed) { if (m < 4.5) { this.armed = true; this.n = 0 } return 0 }
+    if (m < 8.5) { this.n = 0; return 0 }
+    this.n = s === this.side ? this.n + 1 : 1; this.side = s; if (this.n < 2) return 0
+    this.armed = false; this.since = t; return s
   }
 }
 /** Dos segundos de rostro neutro. */
