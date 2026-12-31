@@ -1,5 +1,7 @@
 import { BufferTarget, CanvasSource, MediaStreamAudioTrackSource, Mp4OutputFormat, Output, canEncodeAudio, canEncodeVideo } from 'mediabunny'
 export type Clip = { blob: Blob; url: string; mime: string; ext: 'mp4' | 'webm'; seconds: number; name: string; w: number; h: number; saved: boolean }
+/** En la gráfica integrada el códec por hardware compite con la cámara y los efectos: medido, 56 cuadros/s contra 166 por software a 720, y 67 contra 101 a 1080. */
+export async function encoderKind(w: number, h: number, bitrate: number): Promise<'prefer-software' | 'no-preference'> { try { return await canEncodeVideo('avc', { width: w, height: h, bitrate, hardwareAcceleration: 'prefer-software' }) ? 'prefer-software' : 'no-preference' } catch { return 'no-preference' } }
 const PREF = ['video/webm;codecs=vp9', 'video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.4D4028', 'video/mp4', 'video/webm;codecs=vp8', 'video/webm']
 type Live = { out: Output; src: CanvasSource; last: number; pending: number; end: () => void }
 /** Graba el lienzo final. WebCodecs es la vía principal: MediaRecorder con H.264 escribe negros aplastados en algunas GPU. */
@@ -15,7 +17,7 @@ export class Recorder {
     const sound = audio.filter((t): t is MediaStreamTrack => !!t), bitrate = canvas.width >= 1080 ? 18e6 : 10e6; this.fps = fps; this.frames = 0; this.starting = true; this.halt = false
     const video = !native && await this.check(canvas)
     if (!video) { this.starting = false; ready(); return this.native(canvas, sound, fps, bitrate) }
-    const [w, h] = [canvas.width, canvas.height], target = new BufferTarget(), out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target }), src = new CanvasSource(canvas, { codec: 'avc', bitrate, keyFrameInterval: 1, latencyMode: 'realtime' }); out.addVideoTrack(src, { frameRate: fps })
+    const [w, h] = [canvas.width, canvas.height], target = new BufferTarget(), out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target }), src = new CanvasSource(canvas, { codec: 'avc', hardwareAcceleration: await encoderKind(w, h, bitrate), bitrate, keyFrameInterval: 1, latencyMode: 'realtime' }); out.addVideoTrack(src, { frameRate: fps })
     try { if (sound[0]) { const codec = await canEncodeAudio('aac') ? 'aac' as const : 'opus' as const, a = new MediaStreamAudioTrackSource(sound[0] as MediaStreamAudioTrack, { codec, bitrate: 192e3 }); a.errorPromise.catch(() => {}); out.addAudioTrack(a) } await out.start() } catch (e) { this.starting = false; await out.cancel().catch(() => {}); throw new Error('No se pudo iniciar la grabación: ' + (e as Error).message) }
     let end = () => {}; const done = new Promise<void>(r => { end = r }); this.t0 = performance.now(); this.live = { out, src, last: -1, pending: 0, end }; this.starting = false; ready(); this.frame(); if (this.halt) this.stop()
     await done; const seconds = (performance.now() - this.t0) / 1000; this.live = null

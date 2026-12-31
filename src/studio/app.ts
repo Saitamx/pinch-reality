@@ -169,7 +169,7 @@ export class App {
     this.kind = k; if (this.demo.kind !== k) this.demo = new DemoSource(k)
     this.demoT = 0; this.runT0 = performance.now(); this.director = k === 'tres' ? this.fresh(demoView, 'demo') : buildDemo(this.demo); this.onChange()
   }
-  async startCamera(id?: string) { await this.startLive(() => this.live.camera(id)) }
+  async startCamera(id?: string, opened: () => void = () => {}) { await this.startLive(async () => { await this.live.camera(id); opened() }) }
   async openClip(f: Blob) { await this.startLive(() => this.live.file(f)) }
   private async startLive(open: () => Promise<void>) {
     if (this.mode === 'demo' || this.mode === 'cinematic') this.setMode('creator')

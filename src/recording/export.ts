@@ -1,4 +1,5 @@
 import { AudioBufferSource, BufferTarget, CanvasSource, EncodedAudioPacketSource, EncodedPacketSink, Mp4OutputFormat, Output, StreamTarget, WebMOutputFormat, canEncodeAudio, canEncodeVideo, type InputAudioTrack, type VideoCodec } from 'mediabunny'
+import { encoderKind } from './recorder.ts'
 import { Renderer, type Paint } from '../render/renderer.ts'
 export type ExportSpec = {
   width: number; fps: number; duration: number
@@ -20,7 +21,7 @@ export async function exportVideo(s: ExportSpec): Promise<Exported> {
   if (!c) throw new Error(`Este navegador no puede codificar video de ${w} × ${h}. Prueba con una resolución menor.`)
   const canvas = new OffscreenCanvas(w, h), r = new Renderer(canvas), t0 = performance.now()
   const target = s.sink ? new StreamTarget(s.sink as unknown as WritableStream<any>, { chunked: true }) : new BufferTarget()
-  const out = new Output({ format: c.ext === 'mp4' ? new Mp4OutputFormat({ fastStart: s.sink ? false : 'in-memory' }) : new WebMOutputFormat(), target }), v = new CanvasSource(canvas, { codec: c.codec, bitrate, keyFrameInterval: 1 })
+  const out = new Output({ format: c.ext === 'mp4' ? new Mp4OutputFormat({ fastStart: s.sink ? false : 'in-memory' }) : new WebMOutputFormat(), target }), v = new CanvasSource(canvas, { codec: c.codec, ...(c.codec === 'avc' ? { hardwareAcceleration: await encoderKind(w, h, bitrate) } : {}), bitrate, keyFrameInterval: 1 })
   out.addVideoTrack(v, { frameRate: s.fps })
   let feed: (() => Promise<void>) | null = null
   if (s.audio && 'buffer' in s.audio) { const codec = c.ext === 'mp4' && await canEncodeAudio('aac') ? 'aac' as const : 'opus' as const; if (await canEncodeAudio(codec)) { const a = new AudioBufferSource({ codec, bitrate: 192e3 }), b = s.audio.buffer; out.addAudioTrack(a); feed = async () => { await a.add(b); a.close() } } }

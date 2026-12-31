@@ -14,6 +14,11 @@ export class LiveSource {
   now() { return (performance.now() - this.t0) / 1000 }
   rezero() { this.t0 = performance.now(); this.clearRing() }
   static async devices() { try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput') } catch { return [] } }
+  /** Sin permiso, el navegador entrega las cámaras sin nombre ni identificador. Se pide, se lee la lista y se suelta la cámara. */
+  static async ask() {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Este navegador no permite usar la cámara aquí. Abre la aplicación en localhost.')
+    try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach(t => t.stop()) } catch (e) { const n = (e as DOMException).name; if (n === 'NotAllowedError') throw new Error('Chrome no tiene permiso para usar la cámara. Actívalo en el ícono a la izquierda de la dirección y vuelve a buscar.'); if (n === 'NotFoundError') throw new Error('Windows no muestra ninguna cámara. Revisa el cable y que la cámara esté encendida.') }
+  }
   async camera(deviceId?: string) {
     this.stop(); const token = this.token
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Este navegador no permite usar la cámara aquí. Abre la aplicación en localhost.')

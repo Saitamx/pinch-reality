@@ -47,16 +47,16 @@ Probada con un clip donde la escena está vacía, luego entra una persona y camb
 
 ## Fluidez del video en vivo
 
-El visor mostraba solo los cuadros con detección de manos terminada. Medido con un clip 1920 × 1080 a 30 y el equipo con batería: 12 cuadros por segundo en pantalla y pausas de 118 ms. Ahora `src/scene/playhead.ts` mantiene un retardo constante (hasta 170 ms) e interpola las manos: 28 a 29 cuadros por segundo. Falta confirmarlo con la GoPro real.
+El visor mostraba solo los cuadros con detección de manos terminada. Medido con un clip 1920 × 1080 a 30 y el equipo con batería: 12 cuadros por segundo en pantalla y pausas de 118 ms. Ahora `src/scene/playhead.ts` mantiene un retardo constante (hasta 170 ms) e interpola las manos: 28 a 29 cuadros por segundo. Con la GoPro real: 23 con batería y 29 con el cargador puesto.
 
 ## Cuadros perdidos al grabar
 
-Las pruebas de grabación fallaron de forma intermitente: entre 157 y 206 cuadros de 360 en las tomas malas, 349 y 359 con la gráfica libre. La aplicación usaba por sí sola entre 60 y 74 % de la gráfica integrada, y otra ventana con cámara y efectos le quitaba el margen. Ahora, mientras graba, pinta 30 veces por segundo en lugar de 60. Si una toma pierde más del 10 % de los cuadros, la aplicación lo avisa. Con OBS, GoPro Webcam y otra ventana de Chrome abiertos (cerca de 65 % de la gráfica) las pruebas de grabación siguen fallando; para una toma final hay que cerrarlos.
+Causa: el codificador H.264 por hardware de la gráfica integrada. Medido solo, 56 cuadros por segundo a 720 y 67 a 1080; al compartir la gráfica con cámara y efectos no alcanzaba 30. Por software da 166 y 101, así que ahora es el preferido. Las dos pruebas `@solo` pasaron dos veces seguidas con el cambio (antes fallaban de forma intermitente). La aplicación avisa si una toma pierde más del 10 % de los cuadros.
 
 ## Pruebas
 
 - `npm test`: 79 de 79.
-- `npm run test:e2e`: 27 de 27 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
+- `npm run test:e2e`: 28 de 28 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
 - `npm run build`: correcto.
 
 ## Evidencias
