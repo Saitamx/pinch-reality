@@ -1,0 +1,73 @@
+import type { Face, Hand, Observation } from '../types.ts'
+import { project, orientedSize, type View } from '../geometry/project.ts'
+import { HandFilter, HandIdentity } from '../geometry/filter.ts'
+import type { Stroke2 } from './worker.ts'
+export type { Stroke2 }
+/** Un worker por tarea, con promesas por mensaje. */
+export class Task {
+  private w: Worker | null = null; private n = 0; private wait = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>()
+  private booting: Promise<string> | null = null; delegate = ''; error = ''
+  constructor(readonly kind: 'hand' | 'face' | 'segment', private prefer: 'GPU' | 'CPU' = 'GPU') {}
+  get ready() { return !!this.delegate }
+  boot(): Promise<string> {
+    return this.booting ??= (async () => {
+      this.error = ''
+      this.w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+      this.w.onmessage = e => { const p = this.wait.get(e.data.id); this.wait.delete(e.data.id); if (e.data.ok) p?.ok(e.data); else p?.no(new Error(e.data.error)) }
+      this.w.onerror = e => { this.error = e.message || 'El módulo de visión no pudo iniciar.'; for (const p of this.wait.values()) p.no(new Error(this.error)); this.wait.clear() }
+      try { return this.delegate = (await this.call('init', { kind: this.kind, base: new URL(import.meta.env.BASE_URL, location.href).href, delegate: this.prefer })).delegate }
+      catch (e) { this.error = (e as Error).message; this.close(); throw e }
+    })()
+  }
+  call(op: string, data: object = {}, transfer: Transferable[] = []): Promise<any> {
+    if (!this.w) return Promise.reject(new Error('Módulo de visión cerrado.'))
+    const id = ++this.n; return new Promise((ok, no) => { this.wait.set(id, { ok, no }); this.w!.postMessage({ id, op, ...data }, transfer) })
+  }
+  close() { this.w?.terminate(); this.w = null; this.booting = null; this.delegate = ''; for (const p of this.wait.values()) p.no(new Error('cerrado')); this.wait.clear() }
+}
+export type RawFace = { blinkL: number; blinkR: number; jaw: number; pitch: number; x0: number; y0: number; x1: number; y1: number }
+/** Puntos normalizados de la fuente orientada → composición, con identidad y suavizado. */
+export class Normalizer {
+  private id = new HandIdentity(); private fl = new HandFilter(); private fr = new HandFilter(); private lt = -9; private rt = -9
+  constructor(public view: View) {}
+  reset() { this.id.reset(); this.fl.reset(); this.fr.reset() }
+  hands(raw: Hand[], t: number) {
+    const [w, h] = orientedSize(this.view), m = raw.map(k => k.map(p => project(this.view, { x: p.x * w, y: p.y * h }))), a = this.id.assign(m, t)
+    if (a.left) { if (t - this.lt > .25) this.fl.reset(); this.lt = t; a.left = this.fl.next(a.left, t) }
+    if (a.right) { if (t - this.rt > .25) this.fr.reset(); this.rt = t; a.right = this.fr.next(a.right, t) }
+    return a
+  }
+  face(f: RawFace | null): Face | null {
+    if (!f) return null
+    const [w, h] = orientedSize(this.view), a = project(this.view, { x: f.x0 * w, y: f.y0 * h }), b = project(this.view, { x: f.x1 * w, y: f.y1 * h }), pad = Math.abs(b.y - a.y) * .18
+    return { blinkL: f.blinkL, blinkR: f.blinkR, jaw: f.jaw, pitch: f.pitch, box: [Math.min(a.x, b.x) - pad * .4, a.y - pad * 1.6, Math.abs(b.x - a.x) + pad * .8, b.y - a.y + pad * 2] }
+  }
+}
+export type Stats = { hand: number; face: number; dropped: number; sent: number }
+/** Mantiene como máximo una detección en curso por tarea y solo el fotograma más reciente. */
+export class Pump {
+  readonly hand = new Task('hand'); readonly face = new Task('face'); stats: Stats = { hand: 0, face: 0, dropped: 0, sent: 0 }
+  norm: Normalizer; faceEvery = .05; private gen = 0; private hb = false; private fb = false; private lastFace: Face | null = null; private lastFaceT = -9
+  constructor(view: View, private out: (o: Observation) => void, private fail: (e: string) => void) { this.norm = new Normalizer(view) }
+  reset() { this.gen++; this.norm.reset(); this.lastFace = null; this.lastFaceT = -9 }
+  /** `grab` crea una copia reducida del fotograma. Cada worker recibe la suya. */
+  offer(t: number, grab: (long: number) => Promise<ImageBitmap>) {
+    const gen = this.gen
+    if (this.hand.ready) {
+      if (this.hb) this.stats.dropped++
+      else {
+        this.hb = true; this.stats.sent++
+        grab(512).then(b => this.hand.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => {
+          if (gen !== this.gen) return
+          this.stats.hand = this.stats.hand * .9 + r.ms * .1
+          this.out({ t, ...this.norm.hands(r.hands, t), face: t - this.lastFaceT < .3 ? this.lastFace : null })
+        }).catch(e => this.fail(e.message)).finally(() => { this.hb = false })
+      }
+    }
+    if (this.face.ready && !this.fb && t - this.lastFaceT >= this.faceEvery) {
+      this.fb = true
+      grab(384).then(b => this.face.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => { if (gen !== this.gen) return; this.stats.face = this.stats.face * .9 + r.ms * .1; this.lastFace = this.norm.face(r.face); this.lastFaceT = t }).catch(e => this.fail(e.message)).finally(() => { this.fb = false })
+    }
+  }
+  close() { this.gen++; this.hand.close(); this.face.close() }
+}

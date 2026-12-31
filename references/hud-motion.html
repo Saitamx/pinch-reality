@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reality Editor · Ensayo de interfaz · EcoQuerAI Labs</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#ecf0e9;background:#0c0e0f;font:16px Arial,sans-serif;--lime:#ceff61;--dim:#a4aba7}
+main{margin:auto;max-width:1100px;padding:36px 6vw;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:6vw;min-height:100svh}
+figure{margin:auto;width:min(100%,48vh);width:min(100%,48svh);overflow:hidden;border:1px solid #404642;background:#060909;box-shadow:0 22px 80px #0009}
+canvas{display:block;width:100%;height:auto}header,small,time,output,b,footer{font:12px/1.4 'Courier New',monospace;letter-spacing:.055em}
+header,footer{color:var(--dim)}header i{display:inline-block;width:7px;height:13px;background:var(--lime);transform:skew(-23deg);margin:0 26px 0 2px;box-shadow:9px 0 var(--lime);vertical-align:-2px}
+h1{font-size:clamp(36px,4.4vw,62px);font-weight:550;line-height:1.02;letter-spacing:-.06em;margin:20px 0 12px}
+p{color:#bbc1bd;line-height:1.5;max-width:33em;margin:0 0 24px}
+button{color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:0}button:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:3px}
+nav button{border-top:1px solid #313633;width:100%;display:flex;align-items:center;gap:16px;padding:14px 0;color:#b8beb9;text-align:left}
+nav button:hover,nav button.on,nav button.on time{color:var(--lime)}nav button.on b{background:var(--lime);color:#0a0b09}
+b{padding:2px 5px}time,output{margin-left:auto;color:var(--dim)}.bar{display:flex;gap:12px;align-items:center;margin-top:18px}
+#go{background:var(--lime);color:#10120e;font-weight:bold;font-size:14px;width:105px;padding:11px 3px;border-radius:2px}#back{font-size:14px;padding:10px;color:#dce1dc}
+input{width:100%;margin:18px 0 14px;accent-color:var(--lime);cursor:pointer}footer{border-top:1px solid #303432;padding-top:14px;letter-spacing:0}
+@media(max-width:740px){main{display:flex;flex-direction:column;gap:15px;padding:16px}section{max-width:450px;width:100%;display:flex;flex-direction:column}.bar{order:-2;margin:0}input{order:-1;margin:10px 0 20px}figure{width:min(100%,38vh);width:min(100%,38svh)}nav button{padding:11px 0}p{margin-bottom:14px}footer{margin:16px 0}h1{margin:12px 0}}
+</style>
+<main>
+<figure><canvas id="screen" width="1080" height="1920" aria-label="Una planta se transforma con un barrido de luz. Tres ramas muestran su máscara, su perfil y su paleta antes de reunirlas."></canvas></figure>
+<section><header><i></i>ECOQUERAI LABS &nbsp; / &nbsp; ESTUDIO 01</header>
+<h1>Reality Editor</h1>
+<p>El gesto captura una planta. Tres procesos se abren a la vez y vuelven a reunirse en su versión del futuro.</p>
+<nav aria-label="Saltar a una fase"></nav>
+<div class="bar"><button id="go">Reproducir</button><button id="back">Reiniciar</button><output></output></div>
+<input id="scrub" type="range" min="0" max="12" step=".01" value="3.6" aria-label="Tiempo de la toma en segundos">
+<footer>MAQUETA · 9:16 · 12 s<br>Animación local con una planta dibujada. Sin cámara, micrófono ni llamadas a IA.</footer>
+</section></main>
+<script>
+const $=s=>document.querySelector(s), c=$('#screen').getContext('2d'), slider=$('#scrub'), go=$('#go');
+const green='#ceff61', blue='#71f4e8', orange='#ff9161', white='#edf5e9', dark='#0b1212';
+const phases=[[0,'Enmarcar'],[1.6,'Fijar con un guiño'],[2.3,'Separar en tres procesos'],[4.8,'Revelar la nueva materia'],[6.7,'Ampliar entre los dedos'],[9.8,'Devolver a la repisa']];
+const clamp=v=>Math.max(0,Math.min(1,v)), ease=v=>(v=clamp(v),v*v*(3-2*v)), TAU=2*Math.PI;
+function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h)}
+function line(pts,color,w=1){c.beginPath();pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.strokeStyle=color;c.lineWidth=w;c.stroke()}
+function oval(x,y,a,b,color){c.fillStyle=color;c.beginPath();c.ellipse(x,y,a,b,0,0,TAU);c.fill()}
+function label(s,x,y,size=13,col=white,align='left'){c.fillStyle=col;c.font='bold '+size+'px monospace';c.textAlign=align;c.fillText(s,x,y)}
+function grad(x,y,u,v,colors){let g=c.createLinearGradient(x,y,u,v);colors.forEach((col,i)=>g.addColorStop(i/(colors.length-1),col));return g}
+function halo(x,y,r,color){let g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,'transparent');rect(x-r,y-r,2*r,2*r,g)}
+function plant(mode){
+ const metal=mode==='future', alpha=mode==='mask', edges=mode==='line', flat=alpha||edges;
+ const ink=metal?blue:edges?orange:'#9db772';
+ const leaves=[[-.1,192,37],[-.68,173,33],[.68,171,41],[1.13,158,31],[-1.15,146,36],[.33,151,40],[-.43,142,43],[.96,127,38],[-1.43,126,25],[.12,110,31],[-.84,98,26]];
+ for(let [ang,L,W] of leaves){
+  c.save();c.rotate(ang);c.scale(W/40,L/160);
+  const leaf=new Path2D('M0 0 Q-62 -56 -12 -138 L0 -160 Q50 -50 0 0Z');
+  if(!edges){c.fillStyle=alpha?white:grad(-30,0,18,0,metal?['#4cc9c5','#0a2b30','#70fbed','#19485a']:['#172b1a','#355f39','#739b50','#385735']);c.fill(leaf)}
+  if(!alpha){
+   c.strokeStyle=metal?blue:edges?orange:'#a5bf7566';c.lineWidth=metal?1.4:.9;c.stroke(leaf);
+   line([[0,-1],[-8,-65],[0,-155]],ink,1.4);
+   for(let j=0;j<6;j++){const y=-32-j*17,x=20-j*1.4;
+    line([[-x-6,y-21],[-6,y],[x-2,y-24]],metal?blue:edges?'#ff916199':'#d1de882e',metal?1.3:1)
+    if(metal&&j%2===0)oval(x-2,y-24,2,2,green)
+   }
+  } c.restore()
+ }
+ let pot=new Path2D('M-60 -2 L60 -2 L44 92 Q0 105 -44 92Z');
+ if(!edges){c.fillStyle=alpha?white:grad(-60,0,55,0,metal?['#0c2a30','#74a7a6','#143139','#1a4945','#67c9c7']:['#563832','#a26f57','#c78f70','#795247','#3c302c']);c.fill(pot)}
+ if(!alpha){c.strokeStyle=metal?blue:edges?ink:'#dda783';c.stroke(pot);oval(0,0,60,9,edges?dark:metal?'#173433':'#42372c');line([[-60,1],[-31,8],[30,8],[60,1]],metal?green:edges?ink:'#daa783',2)}
+ if(metal){for(let i=-4;i<=4;i++)line([[i*12,10],[i*10,50],[i*9,88]],'#7abeb5',.6);rect(-26,36,52,20,dark);label('01',0,51,14,green,'center');line([[-44,86],[0,91],[44,86]],blue,3)}
+}
+const sprites={};
+for(let m of ['old','mask','line','future']){
+ let b=document.createElement('canvas');b.width=800;b.height=720;
+ c.save();c.setTransform(2,0,0,2,400,440);c.clearRect(-200,-220,400,360);plant(m);c.restore();
+ b.getContext('2d').drawImage($('#screen'),0,0,800,720,0,0,800,720);sprites[m]=b;
+}
+function show(m,x,y,scale){c.drawImage(sprites[m],x-200*scale,y-220*scale,400*scale,360*scale)}
+function graph(t,fade){
+ if(fade<=0)return;c.save();c.globalAlpha=fade;rect(23,583,445,218,'#061112dc');
+ label('PROCESO   /   01',34,604,13,white);label('SIM',454,604,12,orange,'right');
+ function wire(pts,q,col){
+  line(pts,'#456164',1.25);
+  if(q<0)return;
+  let length=pts.slice(1).map(([x,y],i)=>Math.hypot(x-pts[i][0],y-pts[i][1])),d=(q%1)*length.reduce((a,b)=>a+b);
+  for(let i=0;i<length.length;i++){if(d<=length[i]){let [x,y]=pts[i],[u,v]=pts[i+1],p=d/length[i];rect(x+(u-x)*p-3,y+(v-y)*p-2,6,4,col);break}d-=length[i]}
+ }
+ const nodes=[['ALFA','mask',blue],['PERFIL','line',orange],['COLOR','',green]];
+ nodes.forEach(([name,sprite,col],i)=>{
+  let y=642+i*57,p=(t-2.3-i*.1);
+  wire([[123,699],[143,699],[160,y],[172,y]],p*1.4,col);
+  wire([[312,y],[326,y],[344,699],[363,699]],(p-.48)*1.1,col);
+  rect(172,y-23,140,46,'#172323');rect(172,y-23,3,46,col);
+  if(sprite)show(sprite,200,y+6,.131);else ['#37645f','#62e9df','#ceff61','#f58b55'].forEach((v,j)=>rect(182+j*9,y-11,8,22,v));
+  label(name,230,y+1,15,white);rect(230,y+9,67,2,'#344c49');rect(230,y+9,67*ease(p/(1.05+i*.39)),2,col)
+ });
+ for(let [x,title,mode] of [[34,'TOMA','old'],[363,'SALIDA','future']]){
+  rect(x,652,89,94,'#112020');rect(x,652,89,2,mode==='old'?white:green);
+  if(mode==='old')show(mode,x+44,697,.204);else{show('line',x+44,697,.204);c.save();c.beginPath();c.rect(x,653,89*ease((t-3.5)/1.5),68);c.clip();show(mode,x+44,697,.204);c.restore()}
+  label(title,x+44,736,14,white,'center')
+ }
+ c.restore()
+}
+function frame(t){
+ const step=(a,b)=>ease((t-a)/(b-a)), capture=step(1.58,1.83), split=step(2.18,2.63)*(1-step(5.75,6.35)), transform=step(4.8,6.7);
+ const expand=step(6.7,8.55)*(1-step(9.8,11.3)), rest=step(10.9,11.7);
+ const z=.84+.41*expand, x=245+13*expand,y=426-54*expand, w=108+47*step(0,1.5)+52*expand,h=113+29*step(0,1.45)+59*expand;
+ c.setTransform(2,0,0,2,0,0);rect(0,0,540,960,grad(0,0,500,960,['#162224','#2f3431','#0b1414','#070b0c']));
+ halo(60,362,390,'#dd815735');halo(450,250,240,'#46757040');
+ for(let i=0;i<11;i++)rect(406+i*14,0,6,508,'#0e1d1c4d');
+ rect(0,508,540,28,grad(0,508,0,536,['#766454','#2b2c28','#191e1c']));rect(0,536,540,424,grad(0,536,0,960,['#0a1112','#172122','#060b0c']));
+ oval(245,510,93,8,'#00100f80');halo(x,y-50,245,'rgba(64,236,221,'+(.14*transform)+')');
+ for(let i=35;i<503;i+=46)rect(i,121,1,i===265?10:5,'#9db1a877');
+ rect(35,76,6,18,green);rect(44,76,6,18,green);label('ECQ  /  LABS',64,91,16);label('OBJ   01',456,91,15,white,'right');
+ let phase=phases.filter(v=>v[0]<=t).length-1;
+ label(['ENCUADRE','FIJADO','EXTRACCIÓN','SÍNTESIS','ESCALA','ANCLAJE'][phase],35,163,17,green);
+ label('TOMA   01',445,162,13,white,'right');
+ c.save();c.translate(x,y);c.rotate(-.125*expand);
+ if(transform<1)show('old',0,0,z);
+ let scan=(-204+325*transform)*z;
+ c.save();c.beginPath();c.rect(-260,-300,520,300+scan);c.clip();show('future',0,0,z);c.restore();
+ if(t>=2.3&&t<4.8){let sy=(-206+314*((t-2.3)/2.5))*z;c.save();c.beginPath();c.rect(-200,sy-58,400,60);c.clip();show('line',0,0,z);c.restore();scan=sy}
+ if(t>=2.3&&t<6.7){rect(-w,scan-28,2*w,30,grad(0,scan-28,0,scan,['#98ffdc00','#98ffdc66']));rect(-w,scan-1,w*2,2,white)}
+ c.restore();
+ let y1=y-42-h,y2=y-42+h;
+ c.save();c.globalAlpha=1-rest;
+ line([[x-w,y1],[x+w,y1],[x+w,y2],[x,y2-27*(1-capture)],[x-w,y2],[x-w,y1]],'#dcf9da9e');
+ for(let s of [-1,1])for(let f of [-1,1]){
+  let a=x+s*w,b=f<0?y1:y2;line([[a+s*110,b+f*51],[a+s*39,b+f*12],[a,b]],orange,1.6);oval(a+s*39,b+f*12,3,3,orange);
+  line([[a-s*23,b],[a,b],[a,b-f*23]],green,2.3);oval(a,b,6,6,green);oval(a,b,2,2,dark);
+ }
+ if(t<2.3){let q=14-8*capture;if(t>=1.6){c.strokeStyle=green;c.lineWidth=2;c.beginPath();c.arc(x,y-23,13+12*capture,-Math.PI/2,-Math.PI/2+TAU*capture);c.stroke()}line([[x-q,y-23],[x+q,y-23]],white,1.6);line([[x,y-23-q],[x,y-23+q]],white,1.6)}
+ c.restore();
+ if(t>=6.7){label(t<10.9?'× '+(z/.84).toFixed(2):'FIJO',246,577,17,green,'center')}
+ graph(t,split);
+ if(split<.25){c.save();c.globalAlpha=1-split*4;label(['ÍNDICES  +  PULGARES','GUIÑO','CONTORNO','BARRIDO','DOS PINZAS','SOLTAR'][phase],35,762,16,white);label('SIM',457,762,13,orange,'right');c.restore()}
+ rect(35,807,422,1,'#61716f');rect(35,806,422*t/12,3,green);
+ for(const [i,b] of [...document.querySelectorAll('nav button')].entries()){b.classList.toggle('on',i===phase);b.setAttribute('aria-pressed',String(i===phase))}
+ slider.value=t;$('output').textContent=t.toFixed(1)+' / 12 s'
+}
+let t=0,active=false,prev=0,id=0;
+function tick(now){if(!active)return;t+=(now-prev)/1000;prev=now;if(t>12)t%=12;frame(t);id=requestAnimationFrame(tick)}
+function setRun(run){cancelAnimationFrame(id);active=run;go.textContent=active?'Pausar':'Reproducir';if(active){prev=performance.now();id=requestAnimationFrame(tick)}}
+function seek(v){setRun(false);t=v;frame(t)}
+phases.forEach(([start,name],i)=>{let b=document.createElement('button');b.innerHTML='<b>0'+(i+1)+'</b>'+name+'<time>'+start.toFixed(1)+' s</time>';b.onclick=()=>seek([.9,1.97,3.77,5.79,9,11.8][i]);$('nav').append(b)});
+go.onclick=()=>setRun(!active);$('#back').onclick=()=>{seek(0);setRun(true)};slider.oninput=()=>seek(+slider.value);document.addEventListener('visibilitychange',()=>{if(document.hidden)setRun(false)});
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)seek(3.8);else{frame(t);setRun(true)}
+</script></html>

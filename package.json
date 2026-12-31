@@ -1,0 +1,49 @@
+{
+  "name": "reality-editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^6.0.2",
+    "@fontsource/ibm-plex-sans": "^6.0.2",
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "@nestjs/common": "^11.2.16",
+    "@nestjs/core": "^11.2.16",
+    "@nestjs/platform-express": "^11.2.16",
+    "mediabunny": "^1.66.8",
+    "multer": "^2.5.0",
+    "openai": "^6.49.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "sharp": "^0.35.6",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^20.19.43",
+    "@types/ws": "^8.18.2",
+    "concurrently": "^9.2.5",
+    "tsx": "^4.23.18",
+    "typescript": "5.9",
+    "vite": "^8.4.6",
+    "vitest": "^4.1.12"
+  },
+  "scripts": {
+    "setup": "node scripts/setup-assets.mjs",
+    "predev": "npm run setup",
+    "dev": "vite",
+    "dev:server": "tsx watch server/src/main.ts",
+    "dev:all": "concurrently -k -n web,api \"npm run dev\" \"npm run dev:server\"",
+    "prebuild": "npm run setup",
+    "build": "tsc --noEmit && vite build && npm run build:server",
+    "build:server": "tsc -p server/tsconfig.json",
+    "start": "concurrently -k -n web,api \"vite preview\" \"node server/dist/main.js\"",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  }
+}
