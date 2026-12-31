@@ -6,7 +6,8 @@ export const KEYS = [1, 10, 33, 133, 152, 168, 234, 263, 362, 454]
 const CANON = [[0, -1.127, 7.476], [0, 8.262, 4.482], [-4.446, 2.664, 3.173], [-1.856, 2.585, 3.758], [0, -9.403, 4.264], [0, 3.271, 5.236], [-7.664, .673, -2.436], [4.446, 2.664, 3.173], [1.856, 2.585, 3.758], [7.664, .673, -2.436]]
 export type V3 = [number, number, number]
 /** Cabeza en la composición: origen en píxeles, píxeles por centímetro y ejes de la cabeza (derecha, arriba y frente; `y` hacia arriba, `z` hacia la cámara). */
-export type Head = { t: number; x: number; y: number; s: number; r: V3; u: V3; f: V3 }
+/** `b`: giro del cuerpo en radianes; solo existe cuando la cara no se ve y la pose sale de la silueta. */
+export type Head = { b?: number; t: number; x: number; y: number; s: number; r: V3; u: V3; f: V3 }
 const norm = (a: V3): V3 => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l] }, dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 /** `rot`: columnas de la matriz del rostro. `pts`: los puntos KEYS ya en la composición. Ajusta tamaño y lugar por mínimos cuadrados, así calza aunque la cámara sea gran angular. */
@@ -28,7 +29,23 @@ export class HeadFilter {
     const p = this.p; if (!p || h.t - p.t > .5 || h.t <= p.t) return this.p = h
     const move = Math.hypot(h.x - p.x, h.y - p.y) / h.s, k = Math.min(1, .35 + move * .8), turn = 1 - Math.min(dot(h.r, p.r), dot(h.f, p.f)), j = Math.min(1, .3 + turn * 90), ks = Math.min(1, .2 + Math.abs(h.s / p.s - 1) * 8)
     const v = (a: V3, b: V3): V3 => [a[0] + (b[0] - a[0]) * j, a[1] + (b[1] - a[1]) * j, a[2] + (b[2] - a[2]) * j], r = norm(v(p.r, h.r)), f0 = v(p.f, h.f), d = dot(f0, r), f = norm([f0[0] - r[0] * d, f0[1] - r[1] * d, f0[2] - r[2] * d]), u0 = cross(f, r), sg = dot(u0, h.u) < 0 ? -1 : 1
-    return this.p = { t: h.t, x: p.x + (h.x - p.x) * k, y: p.y + (h.y - p.y) * k, s: p.s + (h.s - p.s) * ks, r, u: [u0[0] * sg, u0[1] * sg, u0[2] * sg], f }
+    return this.p = { ...(h.b === undefined ? {} : { b: h.b }), t: h.t, x: p.x + (h.x - p.x) * k, y: p.y + (h.y - p.y) * k, s: p.s + (h.s - p.s) * ks, r, u: [u0[0] * sg, u0[1] * sg, u0[2] * sg], f }
+  }
+}
+/** Cabeza vista en la silueta, en la composición: centro y alto en píxeles, qué parte es cara y hacia qué lado mira. */
+export type Skull = { x: number; y: number; h: number; face: number; off: number }
+/** Sostiene la pose cuando la cara no se ve: de perfil y de espaldas. Mientras la cara se ve, aprende la proporción entre ella y la silueta. */
+export class SkullPose {
+  k = 25; ox = 0; oy = 2.5; front = .55; private yaw = 0; private m = 1
+  reset() { this.k = 25; this.ox = 0; this.oy = 2.5; this.front = .55; this.yaw = 0; this.m = 1 }
+  /** La cara y la silueta del mismo instante. */
+  learn(h: Head, s: Skull) {
+    this.yaw = Math.atan2(h.f[0], h.f[2]); this.m = Math.sign(cross(h.r, h.u)[2] * h.f[2]) || 1; if (Math.abs(this.yaw) > .5) return
+    const j = .25, k = s.h / h.s; if (k < 14 || k > 40) return; this.k += (k - this.k) * j; this.oy += ((h.y - s.y) / h.s - this.oy) * j; this.front += (Math.max(.2, s.face) - this.front) * j
+  }
+  guess(t: number, s: Skull): Head {
+    const c = Math.min(1, s.face / this.front), a = Math.PI * (1 - Math.max(0, Math.min(1, (c - .2) / .78))), sg = Math.abs(s.off) > .06 && a < 2.7 ? Math.sign(s.off) : Math.sign(this.yaw) || 1; let to = sg * a; const d = Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw)); to = this.yaw += d * .7
+    const S = Math.sin(to), C = Math.cos(to), z = s.h / this.k, m = this.m; return { t, x: s.x + S * 3.5 * z, y: s.y + this.oy * z, s: z, r: [m * C, 0, -m * S], u: [0, 1, 0], f: [S, 0, C], b: to }
   }
 }
 export type Zone = 'gafas' | 'jockey' | 'collar' | 'torso' | 'pantalon'

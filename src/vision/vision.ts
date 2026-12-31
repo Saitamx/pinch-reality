@@ -1,6 +1,7 @@
 import type { Face, Hand, Observation, Pt } from '../types.ts'
 import { project, orientedSize, visible, type View } from '../geometry/project.ts'
 import { HandFilter, HandIdentity } from '../geometry/filter.ts'
+import type { Look } from './cloth.ts'
 import type { Stroke2 } from './worker.ts'
 export type { Stroke2 }
 /** Un worker por tarea, con promesas por mensaje. */
@@ -57,6 +58,8 @@ const LONG = Number(q.get('manos')) || 448
 /** Mantiene como máximo una detección en curso por tarea y solo el fotograma más reciente. */
 export class Pump {
   readonly hand = new Task('hand', PREF); readonly face = new Task('face', PREF); stats: Stats = { hand: 0, face: 0, dropped: 0, sent: 0 }
+  /** Trozo de la imagen donde buscar el rostro, si de lejos se ve muy chico. */
+  faceLook: ((map: [Pt, Pt, Pt]) => Look['roi'] | null) | null = null
   onFace: ((t: number, f: Face | null) => void) | null = null
   norm: Normalizer; faceEvery = .05; private gen = 0; private hb = false; private fb = false; private lastFace: Face | null = null; private lastFaceT = -9
   constructor(view: View, private out: (o: Observation) => void, private fail: (e: string) => void) { this.norm = new Normalizer(view, true) }
@@ -77,14 +80,16 @@ export class Pump {
     }
     if (this.face.ready && !this.fb && t - this.lastFaceT >= this.faceEvery) {
       this.fb = true
-      grab(FACE).then(b => this.face.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => { if (gen !== this.gen) return; this.stats.face = this.stats.face * .9 + r.ms * .1; this.lastFace = this.norm.face(r.face); this.lastFaceT = t; this.onFace?.(t, this.lastFace) }).catch(e => this.fail(e.message)).finally(() => { this.fb = false })
+      const roi = this.faceLook?.(this.norm.corners()) ?? null; grab(roi ? Math.min(1280, Math.max(FACE, 512 / (roi[3] - roi[1]))) : FACE).then(b => this.face.call('detect', { bitmap: b, ms: t * 1000, roi }, [b])).then(r => { if (gen !== this.gen) return; this.stats.face = this.stats.face * .9 + r.ms * .1; this.lastFace = this.norm.face(r.face); this.lastFaceT = t; this.onFace?.(t, this.lastFace) }).catch(e => this.fail(e.message)).finally(() => { this.fb = false })
     }
   }
   /** La ropa se mira solo si hace falta: su modelo se carga la primera vez que se usa. */
-  readonly cloth = new Task('cloth', q.get('ropa') === 'gpu' ? 'GPU' : 'CPU'); onCloth: ((t: number, r: any, map: [Pt, Pt, Pt]) => void) | null = null; clothRange: () => [number, number] = () => [0, 0]; clothMs = 0; clothEvery = .1; private cb = false; private clothT = -9; private clothBad = false
+  readonly cloth = new Task('cloth', q.get('ropa') === 'gpu' ? 'GPU' : 'CPU'); onCloth: ((t: number, r: any, map: [Pt, Pt, Pt]) => void) | null = null; clothLook: ((map: [Pt, Pt, Pt]) => Look) | null = null; clothMs = 0; clothEvery = .1; private cb = false; private clothT = -9; private clothBad = false
+  /** Carga el modelo de la ropa antes del primer toque, para que ese toque no espere. */
+  private early = false; ready() { if (this.early || !this.hand.ready || !this.face.ready) return; this.early = true; this.cloth.boot().catch(() => {}) }
   dress(t: number, grab: (long: number) => Promise<ImageBitmap>) {
-    if (this.clothBad || this.cb || t >= this.clothT && t - this.clothT < this.clothEvery) return; this.cb = true; this.clothT = t; const gen = this.gen, map = this.norm.corners()
-    this.cloth.boot().then(() => grab(256)).then(b => this.cloth.call('cloth', { bitmap: b, ms: t * 1000, range: this.clothRange() }, [b])).then(r => { if (gen !== this.gen) return; this.clothMs = this.clothMs * .9 + r.ms * .1; this.onCloth?.(t, r, map) }).catch(e => { if (gen === this.gen && !this.cloth.ready) { this.clothBad = true; this.fail('ropa: ' + e.message) } }).finally(() => { this.cb = false })
+    if (this.clothBad || this.cb || t >= this.clothT && t - this.clothT < this.clothEvery) return; this.cb = true; this.clothT = t; const gen = this.gen, map = this.norm.corners(); let L: Look['roi'] = [0, 0, 1, 1]
+    this.cloth.boot().then(() => grab(720)).then(b => { const look = this.clothLook!(map); L = look.roi; return this.cloth.call('cloth', { bitmap: b, ms: t * 1000, look }, [b]) }).then(r => { if (gen !== this.gen) return; this.clothMs = this.clothMs * .9 + r.ms * .1; const [o, x, y] = map, p = (u: number, v: number) => ({ x: o.x + (x.x - o.x) * u + (y.x - o.x) * v, y: o.y + (x.y - o.y) * u + (y.y - o.y) * v }); this.onCloth?.(t, r, [p(L[0], L[1]), p(L[2], L[1]), p(L[0], L[3])]) }).catch(e => { if (gen === this.gen && !this.cloth.ready) { this.clothBad = true; this.fail('ropa: ' + e.message) } }).finally(() => { this.cb = false })
   }
   close() { this.gen++; this.hand.close(); this.face.close(); this.cloth.close() }
 }

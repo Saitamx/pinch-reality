@@ -4,31 +4,32 @@ import { clamp, lerp } from '../geometry/quad.ts'
 import { place, type Head } from '../geometry/head.ts'
 import type { Ctx } from './canvas.ts'
 /** Imagen reducida con la silueta de la ropa en su canal alfa, vista en el instante `t`. `map`: esquinas (0,0), (1,0) y (0,1) de la silueta en la composición. */
-export type Cloth = { t: number; w: number; h: number; a: Uint8ClampedArray; ref: [number, number]; waist: number | null; map: [Pt, Pt, Pt] }
-/** `m`: 0 tela de un color, 1 camuflaje, 2 escocés, 3 holográfica. */
+export type Cloth = { t: number; w: number; h: number; a: Uint8ClampedArray; ref: [number, number]; waist: number | null; map: [Pt, Pt, Pt]; lut?: Uint8Array }
+/** `m`: 0 tela de un color, 1 camuflaje, 2 escocés, 3 holográfica, 4 cyberpunk. */
 type Fabric = { m: number; a: string; tex: string; k: number }
 export const FABRICS: Record<'torso' | 'pantalon', Fabric[]> = {
-  torso: [{ m: 0, a: '#4a6f9e', tex: 'denim_fabric_03', k: 9 }, { m: 2, a: '#b3262b', tex: 'knitted_fleece', k: 6 }, { m: 1, a: '#6f7450', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#e9e4d8', tex: 'knitted_fleece', k: 6 }, { m: 3, a: '#c9d3ff', tex: 'knitted_fleece', k: 6 }],
-  pantalon: [{ m: 0, a: '#35557f', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#8a5a33', tex: 'ribbed_corduroy', k: 8 }, { m: 1, a: '#6f7450', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#26272c', tex: 'denim_fabric_03', k: 9 }],
+  torso: [{ m: 4, a: '#1a1c26', tex: 'knitted_fleece', k: 6 }, { m: 0, a: '#4a6f9e', tex: 'denim_fabric_03', k: 9 }, { m: 2, a: '#b3262b', tex: 'knitted_fleece', k: 6 }, { m: 1, a: '#6f7450', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#e9e4d8', tex: 'knitted_fleece', k: 6 }, { m: 3, a: '#c9d3ff', tex: 'knitted_fleece', k: 6 }],
+  pantalon: [{ m: 4, a: '#1a1c26', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#35557f', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#8a5a33', tex: 'ribbed_corduroy', k: 8 }, { m: 1, a: '#6f7450', tex: 'denim_fabric_03', k: 9 }, { m: 0, a: '#26272c', tex: 'denim_fabric_03', k: 9 }],
 }
 /** Altura de la cintura bajo el rostro, en centímetros, cuando la imagen no la muestra. */
 export const WAIST = 70
-/** Dónde buscar la cintura dentro de la silueta, de 0 a 1. */
-export function waistRange(h: Head, map: Cloth['map']): [number, number] { const v = (cm: number) => (h.y + cm * h.s - map[0].y) / (map[2].y - map[0].y); return [clamp(v(48)), clamp(v(88))] }
 const VS = `#version 300 es
 in vec2 p; out vec2 uv; void main(){ uv=vec2(p.x*.5+.5,.5-p.y*.5); gl_Position=vec4(p,0.,1.); }`
 const HEAD = `#version 300 es
-precision highp float; in vec2 uv; out vec4 o; uniform sampler2D F,A,B,E,X,Z; uniform vec2 S; uniform mat3 Ma,Mb; uniform float U,T,K,C; uniform vec4 N; uniform vec3 L,R0,R1; uniform vec4 P0,P1; uniform vec2 V;
+precision highp float; precision highp sampler3D; in vec2 uv; out vec4 o; uniform sampler2D F,A,B,E,X,Z,I; uniform sampler3D Y; uniform vec2 S; uniform mat3 Ma,Mb; uniform float U,T,K,C; uniform vec4 N; uniform vec3 L,R0,R1; uniform vec4 P0,P1; uniform vec2 V;
 vec3 lin(vec3 c){ return pow(max(c,0.),vec3(2.2)); } float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float ns(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y); }
 `
+const CUT = 'vec4 at(sampler2D t,vec2 q){ vec4 c=texture(t,q); vec2 b=smoothstep(vec2(-.03),vec2(-.005),q)*smoothstep(vec2(1.03),vec2(1.005),q); c.a*=b.x*b.y; return c; }\n'
 /** La silueta llega unas pocas veces por segundo. Entre una y otra se lleva a la imagen actual: cada punto busca a su alrededor, en la imagen de esa silueta, colores parecidos al suyo y toma lo que eran. Así el borde calza y sigue a los brazos. */
-const EDGE = HEAD + `void main(){ vec3 c=textureLod(F,uv,1.5).rgb; float s=0.,w=0.; vec2 P=uv*S; mat2 G=mat2(-.7374,-.6755,.6755,-.7374); vec2 v=vec2(1.,0.);
-  for(int i=0;i<32;i++){ float r=float(i)/31.; r=r*r*.75+r*.25; vec2 q=P+v*r*95.; v=G*v; float n=exp(-r*r*3.2)+.02;
-    if(U<.999){ vec4 a=texture(A,(Ma*vec3(q,1.)).xy); vec3 d=a.rgb-c; float k=(1.-U)*n*(exp(-dot(d,d)*130.)+2e-4); s+=k*a.a; w+=k; }
-    if(U>.001){ vec4 b=texture(B,(Mb*vec3(q,1.)).xy); vec3 d=b.rgb-c; float k=U*n*(exp(-dot(d,d)*130.)+2e-4); s+=k*b.a; w+=k; } }
-  o=vec4(smoothstep(.38,.66,s/w)); }`
+const EDGE = HEAD + CUT + `void main(){ vec3 c=textureLod(F,uv,1.5).rgb; float s=0.,w=0.; vec2 P=uv*S; mat2 G=mat2(-.7374,-.6755,.6755,-.7374); vec2 v=vec2(1.,0.);
+  for(int i=0;i<32;i++){ float r=float(i)/31.; r=r*r*.75+r*.25; vec2 q=P+v*r*C; v=G*v; float n=exp(-r*r*3.2)+.02;
+    if(U<.999){ vec4 a=at(A,(Ma*vec3(q,1.)).xy); vec3 d=a.rgb-c; float k=(1.-U)*n*(exp(-dot(d,d)*130.)+2e-4); s+=k*a.a; w+=k; }
+    if(U>.001){ vec4 b=at(B,(Mb*vec3(q,1.)).xy); vec3 d=b.rgb-c; float k=U*n*(exp(-dot(d,d)*130.)+2e-4); s+=k*b.a; w+=k; } }
+  // z: ropa según la silueta sola, que recuerda lo que hay detrás de las manos. Si el color de este punto no es de piel, la tela se queda aunque una mano acabe de pasar por aquí.
+  float m=smoothstep(.38,.66,s/w),z=mix(at(A,(Ma*vec3(P,1.)).xy).a,at(B,(Mb*vec3(P,1.)).xy).a,U); vec3 c0=textureLod(F,uv,.8).rgb; vec4 y=texture(Y,c0*(15./16.)+.5/16.); float hd=texture(I,uv).r,sk=smoothstep(.55,.85,y.g)*(1.-smoothstep(.3,.6,y.r));
+  float inside=smoothstep(.7,.95,z); m=max(m,inside*(1.-sk)); m*=1.-sk; m*=1.-smoothstep(.75,.95,y.b)*(1.-smoothstep(.04,.15,y.r)); m*=1.-smoothstep(.45,.75,hd)*(1.-smoothstep(.45,.8,y.r)); o=vec4(m); }`
 const PAINT = HEAD + `
 float tart(float x){ x=fract(x)*12.; return smoothstep(.0,.15,x)*smoothstep(4.,3.85,x)*.55+smoothstep(6.6,6.7,x)*smoothstep(7.1,7.,x)*.9+smoothstep(9.,9.1,x)*smoothstep(9.5,9.4,x)*.9; }
 void main(){
@@ -43,6 +44,11 @@ void main(){
   if(Q.x>1.5&&Q.x<2.5){ vec2 t=f/11.; float a=tart(t.x),b=tart(t.y),tw=step(.5,fract((f.x+f.y)*2.2)); float k=mix(a,b,tw); al=mix(al,lin(vec3(.05,.06,.10)),clamp((a+b)*.5+k*.35,0.,.95)); vec2 y=fract(t)*12.; float th=max(smoothstep(6.6,6.7,y.x)*smoothstep(7.,6.9,y.x)*tw,smoothstep(6.6,6.7,y.y)*smoothstep(7.,6.9,y.y)*(1.-tw)); al=mix(al,lin(vec3(.92,.86,.62)),th*.8); }
   vec3 c=al*w*sh*L*1.02;
   if(Q.x>2.5){ float q=sh*.55+dot(g,vec2(1.1,.8))+d.y*.018+d.x*.012; vec3 ir=.5+.5*cos(6.28318*(vec3(0.,.33,.67)+q)); float sp=pow(clamp(sh*.62,0.,1.6),3.); c=(mix(vec3(.55),ir,.72)*(.22+.62*sh)+sp*.5)*L*mix(1.,w,.25); }
+  if(Q.x>3.5){ vec2 q=f; float hx=0.; { vec2 a=mod(q,vec2(3.,5.196))-vec2(1.5,2.598),b=mod(q-vec2(1.5,2.598),vec2(3.,5.196))-vec2(1.5,2.598); vec2 v=dot(a,a)<dot(b,b)?a:b; v=abs(v); hx=smoothstep(1.36,1.48,max(v.x,dot(v,vec2(.5,.866)))); }
+    c=al*w*(sh*.9+.12)*L*(1.+hx*.7)+pow(clamp(sh*.55,0.,1.5),3.)*L*.10; float yy=leg>.5?d.y-C:d.y,ax=abs(f.x),e1,e2;
+    if(leg>.5){ e1=abs(ax-15.); e2=max(abs(yy-38.-ax*.25)-.0,0.); e2=ax<14.?e2:9.; } else { e1=abs(yy-17.-max(0.,11.-ax)*1.15*(1.-P0.z)); e1=ax<19.?e1:9.; e2=yy>20.?abs(ax-16.-3.*smoothstep(38.,50.,yy)):9.; }
+    float pu=.72+.28*sin(T*2.4-yy*.16),l1=smoothstep(.62,.3,e1),l2=smoothstep(.5,.22,e2),dim=.55+.45*clamp(sh,0.,1.4); vec3 cy=vec3(.03,.8,1.),mg=vec3(1.,.04,.45);
+    c=mix(c,(cy*1.5+.25)*dim,l1)+cy*exp(-e1*e1*.22)*.30*pu; c=mix(c,(mg*1.4+.2)*dim,l2)+mg*exp(-e2*e2*.3)*.24*pu; }
   float z=(leg>.5?(d.y-C)/95.:(d.y-10.)/75.)+.1*ns(d*.5),ed=K<1.?K*1.35-z:9.; if(ed<0.) discard; c=c*(1.+c*.12)/(1.+c*.55); c=pow(c,vec3(1./2.2)); if(K<1.) c+=vec3(.2,.95,1.)*smoothstep(.12,0.,ed)*1.2; c+=(h(gl_FragCoord.xy+fract(T)*91.)-.5)*.022; o=vec4(clamp(c,0.,1.)*m,m); }`
 type GL = WebGL2RenderingContext
 const hex = (s: string) => { const n = parseInt(s.slice(1), 16); return [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] as const }
@@ -50,7 +56,7 @@ const hex = (s: string) => { const n = parseInt(s.slice(1), 16); return [(n >> 1
 export function toMask([o, x, y]: Cloth['map'], dx = 0, dy = 0): number[] { const a = x.x - o.x, b = x.y - o.y, c = y.x - o.x, d = y.y - o.y, k = 1 / (a * d - b * c), ox = o.x + dx, oy = o.y + dy; return [d * k, -b * k, 0, -c * k, a * k, 0, (c * oy - d * ox) * k, (b * ox - a * oy) * k, 1] }
 /** Cambia el color y la tela de la ropa que ya se lleva puesta. */
 export class Garment {
-  on = { torso: 0, pantalon: 0 }; at = -9e9; masks: Cloth[] = []; waist = WAIST; private cv = document.createElement('canvas'); private gl: GL | null = null; private tried = false; private pr: { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> }[] = []; private t: Record<string, WebGLTexture> = {}; private fb: WebGLFramebuffer | null = null; private size = ''; private up: (Cloth | null)[] = [null, null]; private maps = new Map<string, WebGLTexture | null>()
+  on = { torso: 0, pantalon: 0 }; at = -9e9; masks: Cloth[] = []; waist = WAIST; private cv = document.createElement('canvas'); private gl: GL | null = null; private tried = false; private pr: { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> }[] = []; private t: Record<string, WebGLTexture> = {}; private fb: WebGLFramebuffer | null = null; private size = ''; private lutOf: Uint8Array | null = null; private up: (Cloth | null)[] = [null, null]; private maps = new Map<string, WebGLTexture | null>()
   constructor(private base: string) {}
   get active() { return !!(this.on.torso || this.on.pantalon) }
   reset() { this.masks = []; this.waist = WAIST }
@@ -63,8 +69,10 @@ export class Garment {
     this.tried = true; const g = this.cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false }); if (!g) return
     const b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0)
     this.pr = []; for (const fs of [EDGE, PAINT]) { const p = g.createProgram()!; for (const [k, s] of [[g.VERTEX_SHADER, VS], [g.FRAGMENT_SHADER, fs]] as const) { const h = g.createShader(k)!; g.shaderSource(h, s); g.compileShader(h); if (!g.getShaderParameter(h, g.COMPILE_STATUS)) { console.error('ropa', g.getShaderInfoLog(h)); return } g.attachShader(p, h) }
-      g.bindAttribLocation(p, 0, 'p'); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) { console.error('ropa', g.getProgramInfoLog(p)); return } g.useProgram(p); const u: Record<string, WebGLUniformLocation | null> = {}; for (const n of ['F', 'A', 'B', 'E', 'X', 'Z', 'S', 'Ma', 'Mb', 'U', 'T', 'K', 'C', 'N', 'L', 'R0', 'R1', 'P0', 'P1', 'V']) u[n] = g.getUniformLocation(p, n); 'FABEXZ'.split('').forEach((n, i) => g.uniform1i(u[n], i)); this.pr.push({ p, u }) }
+      g.bindAttribLocation(p, 0, 'p'); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) { console.error('ropa', g.getProgramInfoLog(p)); return } g.useProgram(p); const u: Record<string, WebGLUniformLocation | null> = {}; for (const n of ['F', 'A', 'B', 'E', 'X', 'Z', 'I', 'Y', 'S', 'Ma', 'Mb', 'U', 'T', 'K', 'C', 'N', 'L', 'R0', 'R1', 'P0', 'P1', 'V']) u[n] = g.getUniformLocation(p, n); 'FABEXZ'.split('').forEach((n, i) => g.uniform1i(u[n], i)); g.uniform1i(u.I, 7); g.uniform1i(u.Y, 8); this.pr.push({ p, u }) }
     'FABE'.split('').forEach((n, i) => { const t = this.t[n] = g.createTexture()!; g.activeTexture(g.TEXTURE0 + i); g.bindTexture(g.TEXTURE_2D, t); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, n === 'F' ? g.LINEAR_MIPMAP_LINEAR : g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE) })
+    const I = this.t.I = g.createTexture()!; g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, I); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v)
+    this.t.Y = g.createTexture()!; g.activeTexture(g.TEXTURE8); g.bindTexture(g.TEXTURE_3D, this.t.Y); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_R, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_3D, k, v); g.texImage3D(g.TEXTURE_3D, 0, g.RGBA, 16, 16, 16, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(16384)); this.lutOf = null
     this.fb = g.createFramebuffer(); this.size = ''; this.up = [null, null]; this.maps.clear(); g.pixelStorei(g.UNPACK_ALIGNMENT, 1); this.gl = g; this.cv.addEventListener('webglcontextlost', () => { this.gl = null; this.tried = false }, { once: true })
   }
   private tex(n: string) {
@@ -72,19 +80,20 @@ export class Garment {
     void fetch(`${this.base}vestuario/${n}_diff.jpg`).then(r => r.blob()).then(createImageBitmap).then(x => { if (this.gl !== g) return; const t = g.createTexture()!; g.activeTexture(g.TEXTURE6); g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, x); g.generateMipmap(g.TEXTURE_2D); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR); const af = g.getExtension('EXT_texture_filter_anisotropic'); if (af) g.texParameterf(g.TEXTURE_2D, af.TEXTURE_MAX_ANISOTROPY_EXT, 8); x.close(); this.maps.set(n, t) }).catch(() => { this.maps.delete(n) }); return null
   }
   warm() { if (!this.gl && !this.tried) this.init(); if (this.gl) for (const f of [...FABRICS.torso, ...FABRICS.pantalon]) this.tex(f.tex) }
-  /** Dibuja la ropa nueva sobre un lienzo propio. `poseAt`: la cabeza en un instante dado. */
-  paint(c: Ctx, t: number, head: Head, light: readonly number[], poseAt: (t: number) => Head | null): HTMLCanvasElement | null {
+  /** Dibuja la ropa nueva sobre un lienzo propio. `moved`: cuánto se movió el cuerpo desde un instante dado. */
+  paint(c: Ctx, t: number, head: Head, light: readonly number[], moved: (t: number) => readonly [number, number], hands: CanvasImageSource): HTMLCanvasElement | null {
     if (!this.active) return null; const M = this.masks; let i = M.length - 1; while (i > 0 && M[i].t > t) i--; const a = M[i], b = M[i + 1] ?? a; if (!a || t - b.t > 4) return null
     if (!this.gl && !this.tried) this.init(); const g = this.gl; if (!g) return null; const T = this.on.torso ? FABRICS.torso[this.on.torso - 1] : null, L = this.on.pantalon ? FABRICS.pantalon[this.on.pantalon - 1] : null, tx = T && this.tex(T.tex), lx = L && this.tex(L.tex); if (T && !tx || L && !lx) return null
     const src = c.canvas, w = src.width, h = src.height; if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h }
     g.disable(g.BLEND); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, this.t.F); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, src as HTMLCanvasElement); g.generateMipmap(g.TEXTURE_2D)
     ;[a, b].forEach((m, n) => { if (this.up[n] === m) return; this.up[n] = m; g.activeTexture(g.TEXTURE1 + n); g.bindTexture(g.TEXTURE_2D, n ? this.t.B : this.t.A); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, m.w, m.h, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(m.a.buffer)) })
+    g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, this.t.I); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, hands as HTMLCanvasElement); if (b.lut && this.lutOf !== b.lut) { this.lutOf = b.lut; g.activeTexture(g.TEXTURE8); g.bindTexture(g.TEXTURE_3D, this.t.Y); g.texSubImage3D(g.TEXTURE_3D, 0, 0, 0, 0, 16, 16, 16, g.RGBA, g.UNSIGNED_BYTE, b.lut) }
     const ew = Math.round(w / 3), eh = Math.round(h / 3); g.activeTexture(g.TEXTURE3); g.bindTexture(g.TEXTURE_2D, this.t.E); if (this.size !== ew + 'x' + eh) { this.size = ew + 'x' + eh; g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, ew, eh, 0, g.RGBA, g.UNSIGNED_BYTE, null); g.bindFramebuffer(g.FRAMEBUFFER, this.fb); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, this.t.E, 0) }
-    const neck = (q: Head) => place(q, [0, -5.5, -4.5]), n = neck(head), mv = (m: Cloth) => { const q = poseAt(m.t); if (!q) return toMask(m.map); const o = neck(q); return toMask(m.map, clamp(n.x - o.x, -90, 90), clamp(n.y - o.y, -90, 90)) }
+    const neck = (q: Head) => place(q, [0, -5.5, -4.5]), n = neck(head), mv = (m: Cloth) => { const [x, y] = moved(m.t); return toMask(m.map, clamp(x, -400, 400), clamp(y, -400, 400)) }
     // Primera pasada: borde. La imagen de salida queda al revés, por eso la segunda la lee invertida.
-    let { p, u } = this.pr[0]; g.useProgram(p); g.bindFramebuffer(g.FRAMEBUFFER, this.fb); g.viewport(0, 0, ew, eh); g.activeTexture(g.TEXTURE3); g.bindTexture(g.TEXTURE_2D, null); g.uniform2f(u.S, W, H); g.uniformMatrix3fv(u.Ma, false, mv(a)); g.uniformMatrix3fv(u.Mb, false, mv(b)); g.uniform1f(u.U, b === a ? 0 : clamp((t - a.t) / (b.t - a.t))); g.drawArrays(g.TRIANGLES, 0, 3)
+    let { p, u } = this.pr[0]; g.useProgram(p); g.bindFramebuffer(g.FRAMEBUFFER, this.fb); g.viewport(0, 0, ew, eh); g.activeTexture(g.TEXTURE3); g.bindTexture(g.TEXTURE_2D, null); g.uniform2f(u.S, W, H); g.uniformMatrix3fv(u.Ma, false, mv(a)); g.uniformMatrix3fv(u.Mb, false, mv(b)); g.uniform1f(u.U, b === a ? 0 : clamp((t - a.t) / (b.t - a.t))); g.uniform1f(u.C, clamp(head.s * 4.2, 24, 95)); g.drawArrays(g.TRIANGLES, 0, 3)
     ;({ p, u } = this.pr[1]); g.useProgram(p); g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, w, h); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); g.activeTexture(g.TEXTURE3); g.bindTexture(g.TEXTURE_2D, this.t.E); if (tx) { g.activeTexture(g.TEXTURE4); g.bindTexture(g.TEXTURE_2D, tx) } if (lx) { g.activeTexture(g.TEXTURE5); g.bindTexture(g.TEXTURE_2D, lx) }
-    g.uniform2f(u.S, W, H); g.uniform4f(u.N, n.x, n.y, head.s, Math.atan2(head.u[0], head.u[1]) * .2); g.uniform3f(u.L, light[0], light[1], light[2]); g.uniform1f(u.T, t % 600); g.uniform1f(u.K, clamp((performance.now() - this.at) / 520)); g.uniform1f(u.C, this.waist - (n.y - head.y) / head.s); g.uniform2f(u.V, b.ref[0], b.ref[1]); g.uniform3f(u.R0, ...hex(T?.a ?? '#000000')); g.uniform3f(u.R1, ...hex(L?.a ?? '#000000')); g.uniform4f(u.P0, T ? T.m : -1, T?.k ?? 1, 0, 0); g.uniform4f(u.P1, L ? L.m : -1, L?.k ?? 1, 0, 0); g.drawArrays(g.TRIANGLES, 0, 3)
+    g.uniform2f(u.S, W, H); g.uniform4f(u.N, n.x, n.y, head.s, Math.atan2(head.u[0], head.u[1]) * .2); g.uniform3f(u.L, light[0], light[1], light[2]); g.uniform1f(u.T, t % 600); g.uniform1f(u.K, clamp((performance.now() - this.at) / 520)); g.uniform1f(u.C, this.waist - (n.y - head.y) / head.s); g.uniform2f(u.V, b.ref[0], b.ref[1]); g.uniform3f(u.R0, ...hex(T?.a ?? '#000000')); g.uniform3f(u.R1, ...hex(L?.a ?? '#000000')); g.uniform4f(u.P0, T ? T.m : -1, T?.k ?? 1, head.b !== undefined && head.f[2] < 0 ? clamp(-head.f[2] * 1.6) : 0, 0); g.uniform4f(u.P1, L ? L.m : -1, L?.k ?? 1, 0, 0); g.drawArrays(g.TRIANGLES, 0, 3)
     return this.cv
   }
 }
