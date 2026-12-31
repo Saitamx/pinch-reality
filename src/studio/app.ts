@@ -15,7 +15,7 @@ import { LiveSource } from '../source/live.ts'
 import { matchLight, plateFrom } from '../source/plate.ts'
 import { FX, Portal, type FxId } from '../render/portal.ts'
 import { Pump, Task } from '../vision/vision.ts'
-import { MaskEdit, build, crop, seeds, segment, type Cut, type Raw } from '../vision/cutout.ts'
+import { quadCut, MaskEdit, build, crop, seeds, segment, type Cut, type Raw } from '../vision/cutout.ts'
 import type { Stroke2 } from '../vision/worker.ts'
 import { fitStyled, hasRealAlpha, roomTint } from '../vision/derive.ts'
 import { Recorder, type Clip } from '../recording/recorder.ts'
@@ -239,6 +239,9 @@ export class App {
     this.calibrating = { until: performance.now() + 2000, faces: [] }; this.onChange()
     setTimeout(() => { const f = this.calibrating?.faces ?? []; this.calibrating = null; const c = calibrate(f), bad = validateCalib(c, f.length); if (bad) this.warn(bad); else { this.director.confirm.calib = c; this.calibrated = true; this.warn('Rostro calibrado. Ya puedes ensayar el gesto.', 'info') } this.onChange() }, 2050)
   }
+  /** Con las manos, la captura conserva la forma del cuadro. La silueta tarda varios segundos y frena el video. */
+  shape: 'cuadro' | 'silueta' = (() => { try { return localStorage.getItem('re.corte') === 'silueta' ? 'silueta' : 'cuadro' } catch { return 'cuadro' } })()
+  setShape(s: 'cuadro' | 'silueta') { this.shape = s; this.pre = null; try { localStorage.setItem('re.corte', s) } catch { /* sin almacenamiento */ } this.onChange() }
   setConfirm(m: ConfirmMode) { try { localStorage.setItem('re.confirmar', m) } catch { /* sin almacenamiento */ } this.director.confirm.mode = m; this.director.confirm.reset(); this.onChange() }
 
   // ── Captura ───────────────────────────────────────────────
@@ -248,7 +251,7 @@ export class App {
   private prepare(t: number) {
     const d = this.director; if (d.state !== 'Armado' || !d.quad || !this.seg?.ready || this.preBusy) return
     // Codificar el recorte ocupa la gráfica y ciega la detección hasta 2 s: con un rostro a la vista, primero está el guiño.
-    if (this.handFx === 'video' || d.confirm.mode === 'still') return // aquí adelantarlo frenaría la cuenta
+    if (this.handFx === 'video' || d.confirm.mode === 'still' || d.handy && this.shape === 'cuadro') return // aquí adelantarlo frenaría la cuenta
     if (this.pump?.face.ready && d.take.track.obs.at(-1)?.face) return
     const o = d.take.track.obs, a = o.at(-1), b = o.at(-6); if (!a?.left || !a.right || !b?.left || !b.right || dist(a.left[8], b.left[8]) + dist(a.right[8], b.right[8]) + dist(a.left[4], b.left[4]) + dist(a.right[4], b.right[4]) > 60) return
     const src = d.quad.map(p => unproject(d.view, p)) as Quad, seedPx = unproject(d.view, centroid(d.quad)), [w, h] = orientedSize(d.view), bb = bounds(src), m = .12, x = clamp(bb[0] - bb[2] * m, 0, w) | 0, y = clamp(bb[1] - bb[3] * m, 0, h) | 0, box: Box = [x, y, (clamp(bb[0] + bb[2] * (1 + m), 0, w) | 0) - x, (clamp(bb[1] + bb[3] * (1 + m), 0, h) | 0) - y]
@@ -272,7 +275,7 @@ export class App {
     const frame = this.live.freeze(t) ?? (this.live.ring[0] ? this.live.freeze(this.live.ring[0].t) : null) // si la detección tardó, sirve el cuadro más antiguo que queda
     if (frame && d.handy) { const o = make(W, H); drawCover(ctx(o), frame, { ...d.view, rot: 0, rawW: frame.width, rawH: frame.height }); this.shot = { d, q: l.lockQuad, img: o, at: performance.now() } }
     if (!frame) { d.cancel(t); return this.warn('El fotograma de ese gesto ya no estaba disponible. Vuelve a enmarcar.') }
-    let raw: Raw; const p = this.pre
+    let raw: Raw; const p = d.handy && this.shape === 'cuadro' ? null : this.pre
     if (p && overlap(p.crop, l.capture.cropPx) > .8 && alike(p.thumb, thumb(frame, p.crop))) { raw = p.raw; d.reframe(l, p.crop) }
     // El recorte ya se calculó mientras el marco estaba quieto: solo falta el gesto.
     const early = raw! && p && close(p.strokes, seeds(l.capture)) ? p.cut : null
@@ -281,12 +284,12 @@ export class App {
     this.onChange()
   }
   private async cutLayer(l: LayerTake, raw: Raw, d: Director, early: Promise<Cut> | null = null) {
-    const s = seeds(l.capture); let c = await (early ?? segment(this.seg, raw, s)); if (d !== this.director) return
-    if (d.handy) { // los dedos que forman el cuadro no son parte del objeto
+    const s = seeds(l.capture), quad = d.handy && this.shape === 'cuadro'; let c = quad ? quadCut(raw, l.capture) : await (early ?? segment(this.seg, raw, s)); if (d !== this.director) return
+    if (d.handy && !quad) { // los dedos que forman el cuadro no son parte del objeto
       const [cx, cy, cw, ch] = l.capture.cropPx, own = (p: { x: number; y: number }) => { const u = unproject(d.view, p); return { x: (u.x - cx) / cw * raw.w, y: (u.y - cy) / ch * raw.h } }, hs = (['left', 'right'] as const).map(k => d.take.track.hand(k, raw.at ?? l.tLock)?.h.map(own)).filter(h => !!h)
       const alpha = c.alpha.slice(), cut = withoutHands(alpha, raw.w, raw.h, hs, { x: (l.capture.seedPx.x - cx) / cw * raw.w, y: (l.capture.seedPx.y - cy) / ch * raw.h }); if (cut > 0 && cut < .7) c = { ...c, alpha } // si casi todo era mano, el objeto era la mano
     }
-    this.raws.set(l.id, raw); const a = build(raw.id, raw, c)
+    this.raws.set(l.id, raw); const a = build(raw.id, raw, c, quad)
     if (d.resolveCapture(l.capture.id, a, this.now())) { this.mask = new MaskEdit(raw, c.alpha, s); if (a.doubt) this.warn(a.doubt, 'info') }
   }
   candidates: { layer: LayerTake; props: Prop[] } | null = null

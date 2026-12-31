@@ -28,6 +28,13 @@ export function difference(r: Raw): Float32Array | null {
 }
 /** Sin modelo ni fondo: elipse marcada como dudosa para corregirla con el pincel. */
 const ellipse = (r: Raw) => Float32Array.from({ length: r.w * r.h }, (_, i) => clamp((1 - Math.hypot((i % r.w / r.w - .5) / .4, (Math.floor(i / r.w) / r.h - .5) / .42)) * 12))
+/** Forma exacta del cuadro de los dedos: queda lista al instante y no ocupa la gráfica. */
+export function quadCut(r: Raw, c: Pick<Capture, 'cropPx' | 'polygonPx'>): Cut {
+  const o = make(r.w, r.h), g = ctx(o, true), [x, y, w, h] = c.cropPx, q = c.polygonPx, m = { x: q.reduce((a, p) => a + p.x / 4, 0), y: q.reduce((a, p) => a + p.y / 4, 0) }
+  // Un borde de 3 % deja fuera las yemas.
+  g.beginPath(); q.forEach((p, i) => { const X = (m.x + (p.x - m.x) * .97 - x) / w * r.w, Y = (m.y + (p.y - m.y) * .97 - y) / h * r.h; if (i) g.lineTo(X, Y); else g.moveTo(X, Y) }); g.closePath(); g.fillStyle = '#fff'; g.fill()
+  const d = g.getImageData(0, 0, r.w, r.h).data; return { alpha: Float32Array.from({ length: r.w * r.h }, (_, i) => d[4 * i + 3] / 255), origin: 'local', doubt: null, ms: 0 }
+}
 export type Cut = { alpha: Float32Array; origin: Origin; doubt: string | null; ms: number }
 export async function segment(task: Task | null, r: Raw, strokes: Stroke2[]): Promise<Cut> {
   if (task?.ready) {

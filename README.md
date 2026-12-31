@@ -73,7 +73,7 @@ El panel «Toma» muestra si se ven tus manos, tu rostro y el marco, y cuánto s
 2. En **Creator**, inicia la cámara. Deja la planta a un lado, a la altura del pecho, con luz pareja y el fondo separado de tu ropa.
 3. Pulsa **Calibrar rostro** y mira al frente dos segundos.
 4. Para que el objeto desaparezca de su sitio al levantarlo, retira la planta, pulsa **Fondo limpio**, devuélvela y pulsa **Objeto presente**. No muevas la cámara después. Sin este paso, trabaja en modo Copiar.
-5. Enmarca la planta y sostén el marco medio segundo y guiña, corto o sostenido. El recorte tarda unos 3 a 5 segundos.
+5. Enmarca la planta, sostén el marco medio segundo y guiña, corto o sostenido. La captura sale al instante con la forma del cuadro; «Forma de la captura: Silueta» separa el objeto, pero tarda varios segundos y frena el video.
 6. Revisa el recorte sobre el damero. Corrige con Punto + y Punto −, o con el pincel, y pulsa **Registrar recorte actual**.
 7. Con el objeto activo, **Importar PNG** agrega tu variante preparada. Ajusta tamaño, base y giro. Sin variante se usa un efecto gráfico local, rotulado así en el inspector.
 8. Pulsa **Guardar**, luego **V**, y repite el gesto. Graba al menos tres tomas: una estable, una con movimiento amplio y otra con una pausa antes del barrido.
