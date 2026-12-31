@@ -14,6 +14,7 @@ import { DUR, DemoSource, SCENES, type DemoKind } from '../source/demo.ts'
 import { LiveSource } from '../source/live.ts'
 import { matchLight, plateFrom } from '../source/plate.ts'
 import { FX, Portal, type FxId } from '../render/portal.ts'
+import { AMB, Ambient, type AmbId } from '../render/ambient.ts'
 import { Pump, Task } from '../vision/vision.ts'
 import { quadCut, MaskEdit, build, crop, seeds, segment, type Cut, type Raw } from '../vision/cutout.ts'
 import type { Stroke2 } from '../vision/worker.ts'
@@ -88,13 +89,15 @@ export class App {
     const p: Paint = { background: () => {}, take: d.take, t, hud: this.hud, guides: this.guides && !this.rec.active, manual: d.manual ?? undefined, confirm: d.confirm.progress, count: this.frameCount(d), tag: this.mode === 'demo' ? 'SIM' : undefined, over: d.over ? { ...d.over, text: !this.rec.active } : undefined, reduced: this.reduced }
     if (this.mode === 'demo') { const f = this.demo.frame(t, this.scripted); p.background = c => c.drawImage(f, 0, 0, W, H); if (this.scripted) p.confirm = t > 1.4 && t < 1.77 ? clamp((t - 1.5) / .18) : 0 }
     else if (this.mode === 'cinematic') { if (!this.cine.ready) return this.blank(); p.background = c => this.cine.draw(c) }
-    else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); const pn = performance.now(); if (f !== this.lastFrame) { this.lastFrame = f; this.seenAt.push(pn); while (pn - this.seenAt[0] > 3000) this.seenAt.shift() } this.lastPaint = pn; p.background = c => { this.live.draw(c, f); this.windows.draw(c, t, !this.rec.active); this.drawShot(c) }; const fx = this.handFx; if (fx !== 'no' && fx !== 'video') p.portal = c => { if (fx === 'invisible') this.fitPlate(c); this.portal.draw(c, this.portalQuads(d, t), fx, t) } }
+    else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); const pn = performance.now(); if (f !== this.lastFrame) { this.lastFrame = f; this.seenAt.push(pn); while (pn - this.seenAt[0] > 3000) this.seenAt.shift() } this.lastPaint = pn; p.background = c => { this.live.draw(c, f); this.ambient.draw(c, t, d.take.track.obs.at(-1)); this.windows.draw(c, t, !this.rec.active); this.drawShot(c) }; const fx = this.handFx; if (fx !== 'no' && fx !== 'video') p.portal = c => { if (fx === 'invisible') this.fitPlate(c); this.portal.draw(c, this.portalQuads(d, t), fx, t) } }
     this.renderer.paint(p); this.drawBin(t); this.drawToast(); this.rec.frame(); this.foley.advance(d.take, t)
     if (this.lat && t >= this.lat.t - .001) { this.latency = performance.now() - this.latAt; this.lat = null }
     this.measure(t0)
   }
   private latAt = 0
   private frameCount(d: Director) { const v = this.handFx === 'video' && d.source !== 'demo' && this.mode !== 'cinematic', k = v ? this.windows.still.progress : d.confirm.mode === 'still' && !this.rec.active ? d.confirm.progress : 0; return k > .02 ? Math.ceil(3 * (1 - k)) : 0 }
+  readonly ambient = (() => { const a = new Ambient(); try { const s = localStorage.getItem('re.ambiente'); if (AMB.some(x => x.id === s)) a.id = s as AmbId } catch { /* sin almacenamiento */ } return a })()
+  setAmbient(id: AmbId) { this.ambient.id = id; try { localStorage.setItem('re.ambiente', id) } catch { /* sin almacenamiento */ } this.onChange() }
   readonly portal = new Portal(); handFx: FxId | 'no' | 'video' = 'cyber'
   /** El portal acompaña el encuadre. Después de capturar deja la escena limpia para el objeto. */
   private portalQuads(d: Director, t: number): Quad[] {

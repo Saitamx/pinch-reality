@@ -61,6 +61,8 @@ Inclina levemente la cabeza hacia tu derecha para el filtro siguiente y hacia tu
 
 **Ventanas de video:** cada cuadro quieto abre un video con la forma exacta de tus dedos y lo deja fijo. Se mueven con una pinza y se sueltan abriendo un poco los dedos. Para borrar una ventana o un recorte, sácalo por un borde y suéltalo; Ctrl Z lo recupera y «Limpiar pantalla» quita todo. Los seis clips de `public/anio` son de Wikimedia Commons: al publicar hay que nombrar a sus autores (`public/anio/CREDITOS.md`), y las licencias BY-SA piden compartir el resultado con la misma licencia. También puedes agregar los tuyos.
 
+**Ambiente:** difumina el fondo y le pone luces en movimiento (Neón, Lluvia cyber, Luces doradas o Aurora). La silueta se estima con el rostro y las manos, así que el borde es una transición suave y no un recorte exacto. Las capturas usan la imagen original, sin ambiente.
+
 **Formato:** Creator y Live graban en 9:16 o 16:9. Cambiarlo recarga la página. Demo y Cinematic son verticales.
 
 El filtro se graba en la toma y desaparece al capturar, para dejar limpio el objeto. El recorte siempre usa la imagen original.
