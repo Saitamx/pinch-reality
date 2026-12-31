@@ -89,7 +89,7 @@ export class App {
     if (this.mode === 'demo') { const f = this.demo.frame(t, this.scripted); p.background = c => c.drawImage(f, 0, 0, W, H); if (this.scripted) p.confirm = t > 1.4 && t < 1.77 ? clamp((t - 1.5) / .18) : 0 }
     else if (this.mode === 'cinematic') { if (!this.cine.ready) return this.blank(); p.background = c => this.cine.draw(c) }
     else { const f = this.live.active ? this.live.at(t) : null; if (!f) return this.blank(); const pn = performance.now(); if (f !== this.lastFrame) { this.lastFrame = f; this.seenAt.push(pn); while (pn - this.seenAt[0] > 3000) this.seenAt.shift() } this.lastPaint = pn; p.background = c => { this.live.draw(c, f); this.windows.draw(c, t, !this.rec.active); this.drawShot(c) }; const fx = this.handFx; if (fx !== 'no' && fx !== 'video') p.portal = c => { if (fx === 'invisible') this.fitPlate(c); this.portal.draw(c, this.portalQuads(d, t), fx, t) } }
-    this.renderer.paint(p); this.drawToast(); this.rec.frame(); this.foley.advance(d.take, t)
+    this.renderer.paint(p); this.drawBin(t); this.drawToast(); this.rec.frame(); this.foley.advance(d.take, t)
     if (this.lat && t >= this.lat.t - .001) { this.latency = performance.now() - this.latAt; this.lat = null }
     this.measure(t0)
   }
@@ -157,6 +157,12 @@ export class App {
     const k = (performance.now() - this.toast.at) / 1100; if (k >= 1 || this.rec.active) return; const c = ctx(this.canvas); c.save(); c.setTransform(this.canvas.width / W, 0, 0, this.canvas.height / H, 0, 0); c.globalAlpha = Math.min(1, (1 - k) * 3)
     c.font = '700 62px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; const w = c.measureText(this.toast.text).width + 80; c.fillStyle = 'rgba(11,18,18,.78)'; c.beginPath(); c.roundRect(W / 2 - w / 2, H - 360 * H / 1920, w, 110, 55); c.fill(); c.fillStyle = '#D6FF4B'; c.fillText(this.toast.text, W / 2, H - 360 * H / 1920 + 57); c.restore()
   }
+  /** Aviso rojo: si sueltas aquí, se borra. El texto no entra en la grabación. */
+  private drawBin(t: number) {
+    const V = this.windows, w = V.doomed, d = this.director, l = d.active, q = w ? V.shape(w) : l && d.leaving(t) ? d.box(l, xfAt(l, t), 14) : null; if (!q) return
+    const c = ctx(this.canvas); c.save(); c.setTransform(this.canvas.width / W, 0, 0, this.canvas.height / H, 0, 0); c.beginPath(); q.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.closePath(); c.fillStyle = 'rgba(255,59,48,.42)'; c.fill(); c.lineJoin = 'round'; c.lineWidth = 10; c.strokeStyle = '#FF3B30'; c.stroke()
+    if (!this.rec.active) { const x = clamp(q.reduce((a, p) => a + p.x / 4, 0), 290, W - 290), y = clamp(q.reduce((a, p) => a + p.y / 4, 0), 160, H - 160); c.font = '700 46px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#FF3B30'; c.beginPath(); c.roundRect(x - 270, y - 48, 540, 96, 48); c.fill(); c.fillStyle = '#fff'; c.fillText('SUELTA PARA BORRAR', x, y + 3) } c.restore()
+  }
   // ── Ventanas de video ─────────────────────────────────────
   readonly windows = new Windows()
   /** Lo que se vio al capturar queda congelado dentro del cuadro mientras se separa el recorte. */
@@ -208,7 +214,7 @@ export class App {
   private async startVision() {
     this.closeVision(); this.head.reset(); this.visionState = 'cargando'; this.visionError = ''; this.onChange()
     const p = this.pump = new Pump(this.live.view, o => {
-      const before = this.director.cues.length; this.head.seen(o.t, this.live.now()); const vid = this.handFx === 'video', V = this.windows, was = V.over?.held; this.director.gate.confirm = !vid; V.observe(o.t, o.left, o.right, vid && ['Buscar', 'Armado'].includes(this.director.state)); this.director.observe(V.over?.held || was ? { ...o, left: null, right: null } : o); if (V.over?.held || was) this.director.take.track.obs[this.director.take.track.obs.length - 1] = o; this.prepare(o.t); p.faceEvery = this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
+      const before = this.director.cues.length; this.head.seen(o.t, this.live.now()); const vid = this.handFx === 'video', V = this.windows, was = V.over?.held; this.director.gate.confirm = !vid; V.observe(o.t, o.left, o.right, vid && ['Buscar', 'Armado'].includes(this.director.state)); this.director.observe(V.over?.held || was ? { ...o, left: null, right: null } : o); if (this.director.state === 'Movimiento') V.sel = null; if (V.over?.held || was) this.director.take.track.obs[this.director.take.track.obs.length - 1] = o; this.prepare(o.t); p.faceEvery = this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
       if (this.director.cues.length > before) this.mark(o.t)
     }, e => { this.visionError = e })
     p.onFace = (t, f) => { if (this.calibrating && f) this.calibrating.faces.push(f); const d = this.director, n = d.cues.length; d.faceFeed = d.handy = true; d.see(t, f); const tl = this.tiltOn && !['Recorte', 'Movimiento'].includes(d.state) ? this.tilt.update(t, f) : 0; if (tl) { d.confirm.hold(t); this.windows.still.hold(t); this.stepFx(tl) } if (d.cues.length > n) this.mark(t) }
@@ -389,8 +395,15 @@ export class App {
     if (d.captureLast(t)) { /* el último cuadro firme */ } else if (d.state === 'Armado' || d.manual) { if (!d.capture(t)) this.warn('El marco todavía no es válido. Ábrelo un poco más.', 'info') } else if (d.state === 'Corregir') d.accept(); else if (d.state === 'Recorte') this.warn('Ya capturé. Estoy separando el recorte, tarda unos segundos.', 'info'); else if (['Copia', 'Movimiento', 'Fijo'].includes(d.state)) this.warn('No capturé: ya hay un recorte en escena. Pulsa N para enmarcar otro.', 'info'); else if (d.state === 'Buscar') this.warn(this.hands ? 'No capturé: todavía no hay un cuadro. Fórmalo con índices y pulgares hasta que diga que está listo.' : 'Arrastra un rectángulo alrededor del objeto.', 'info'); this.onChange()
   }
   fix() { if (this.scripted) return; this.director.fixHere(this.now()); this.onChange() }
-  remove() { if (this.scripted) return; const g = this.director.active?.gen; if (g?.status === 'pending') this.edits.cancel(g.requestId); this.director.remove(this.now()); this.mask = null; this.onChange() }
-  undo(id?: string) { if (this.scripted) return; const t = this.now(), own = id ?? this.director.active?.id; if (!(own && this.director.undo(t, own)) && (id || !this.director.undo(t))) this.warn('No queda nada por deshacer.', 'info'); this.syncMask(); this.onChange() }
+  private bulk = -1
+  /** Quita recortes y ventanas de una vez. Ctrl Z los devuelve juntos. */
+  removeAll() { if (this.scripted) return; const at = performance.now(), n = this.director.take.layers.filter(l => l.tRemoved === null && l.assets).length + this.windows.items.length; if (!n) return this.warn('No hay nada en pantalla para quitar.', 'info'); const g = this.director.active?.gen; if (g?.status === 'pending') this.edits.cancel(g.requestId); this.bulk = at; this.director.removeAll(this.now(), at); this.windows.removeAll(at); this.mask = null; this.warn('Pantalla limpia. Ctrl Z lo recupera.', 'info'); this.onChange() }
+  remove() { if (this.scripted) return; const V = this.windows, w = V.items.find(x => x.id === V.sel) ?? (this.director.active ? null : V.items.at(-1)); if (w) { V.remove(w); return this.onChange() } const g = this.director.active?.gen; if (g?.status === 'pending') this.edits.cancel(g.requestId); this.director.remove(this.now()); this.mask = null; this.onChange() }
+  undo(id?: string) {
+    if (this.scripted) return; const t = this.now(), V = this.windows, D = this.director, at = Math.max(V.undoAt, D.undoAt)
+    if (!id && V.undoAt >= 0 && V.undoAt === at) { V.undo(); while (D.undoAt === at) D.undo(t); this.syncMask(); return this.onChange() }
+    if (!id && at >= 0 && at === this.bulk) { while (D.undoAt === at) D.undo(t); this.syncMask(); return this.onChange() }
+    const own = id ?? this.director.active?.id; if (!(own && this.director.undo(t, own)) && (id || !this.director.undo(t))) this.warn('No queda nada por deshacer.', 'info'); this.syncMask(); this.onChange() }
   cancel() { if (this.scripted) return; const g = this.director.active?.gen, r = this.director.cancel(this.now()); if (r === 'solicitud' && g) this.edits.cancel(g.requestId); this.drag = null; this.candidates = null; this.onChange() }
   select(id: string) { this.director.select(this.now(), id); this.syncMask(); this.onChange() }
   private syncMask() { const l = this.director.active, r = l && this.raws.get(l.id); if (!l?.assets || !r) { this.mask = null; return } const d = ctx(l.assets.orig, true).getImageData(0, 0, r.w, r.h).data, a = new Float32Array(r.w * r.h); for (let i = 0; i < a.length; i++) a[i] = d[4 * i + 3] / 255; this.mask = new MaskEdit(r, a, seeds(l.capture)) }
@@ -412,7 +425,7 @@ export class App {
     if (this.scripted || e.button) return; if (this.mode === 'cinematic') { const p = this.pt(e); this.drag = { kind: 'rect', a: p }; return }
     const d = this.director, p = this.pt(e), t = this.now(), l = d.hit(t, p); this.canvas.setPointerCapture(e.pointerId)
     if (!l && this.windows.down(p)) return
-    if (l) { if (l.id !== d.take.activeId) this.select(l.id); this.drag = { kind: 'layer', g: grip([p], xfAt(l, t)) }; return }
+    if (l) { this.windows.sel = null; if (l.id !== d.take.activeId) this.select(l.id); this.drag = { kind: 'layer', g: grip([p], xfAt(l, t)) }; return }
     if (d.manual && !e.shiftKey && Math.abs(p.x - (d.manual[0].x + d.manual[1].x) / 2) < (d.manual[1].x - d.manual[0].x) / 2 && Math.abs(p.y - (d.manual[0].y + d.manual[3].y) / 2) < (d.manual[3].y - d.manual[0].y) / 2) { d.seed = p; return this.onChange() }
     if (d.state === 'Fijo') this.another(); if (d.state === 'Buscar' || d.state === 'Armado') this.drag = { kind: 'rect', a: p }
   }

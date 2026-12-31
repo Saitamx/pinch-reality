@@ -39,3 +39,8 @@ it('la duda del modelo dentro del objeto no lo vuelve transparente', () => {
   const a = Float32Array.from([...Array(500).fill(.02), ...Array(300).fill(.42), ...Array(80).fill(.62), ...Array(60).fill(.98)]), s = solidify(a)
   expect(s[0]).toBe(0); expect(s[600]).toBeGreaterThan(.95); expect(s[850]).toBe(1); expect(solidify(new Float32Array(10))[0]).toBe(0)
 })
+it('sacar el recorte por un borde y soltarlo lo borra, y deshacer lo devuelve a su lugar', () => {
+  const { d, l, paso } = escena(); paso(mano(560, 900, 30), null, .2); for (let k = 1; k <= 12; k++) paso(mano(560 - 20 * k, 900, 30), null, .04); expect(d.leaving(9)).toBe(false)
+  for (let k = 13; k <= 26; k++) paso(mano(560 - 20 * k, 900, 30), null, .04); expect(d.leaving(9)).toBe(true); paso(mano(40, 900, 95), null, .3)
+  expect(l.tRemoved).not.toBeNull(); expect(d.active).toBeNull(); expect(d.undo(9)).toBe(true); expect(d.active!.tRemoved).toBeNull(); expect(xfAt(d.active!, 9).x).toBeCloseTo(550, 0)
+})

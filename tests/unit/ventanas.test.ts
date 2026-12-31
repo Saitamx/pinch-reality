@@ -39,3 +39,10 @@ test('abrir poco suelta en el lugar, con mano grande o chica, y no se vuelve a p
     ver(4, () => abre(640, 850, .75, k)); ver(4, () => abre(640, 850, .12, k)); expect(v.over?.held).toBe(true) // al abrir y volver a juntar sí la toma
   }
 })
+test('sacarla por un borde y soltar la borra con aviso, y deshacer la devuelve a su lugar', () => {
+  const v = new Windows(); v.clips = ['a', 'b'].map(id => ({ id, name: id, url: '' })); v.add(q(300, 600), 0); v.add(q(300, 1300), 0); let t = 2; const ver = (n: number, h: () => Hand | null) => { for (let i = 0; i < n; i++, t += .066) v.observe(t, h(), null, false) }
+  ver(5, () => abre(500, 800, .12)); let x = 500; ver(10, () => abre(x += 20, 800, .12)); expect(v.doomed).toBeNull(); ver(16, () => abre(x += 20, 800, .12)); expect(v.doomed?.clip.id).toBe('a')
+  ver(5, () => abre(x, 800, .6)); expect(v.items.map(w => w.clip.id)).toEqual(['b']); expect(v.undo()).toBe(true); expect(v.items.find(w => w.clip.id === 'a')!.xf).toMatchObject({ x: 500, y: 850 })
+  ver(3, () => null); ver(4, () => abre(500, 800, .8)); x = 500; ver(5, () => abre(500, 800, .12)); ver(27, () => abre(x += 20, 800, .12)); ver(16, () => null); expect(v.items.length).toBe(1) // la mano sale de cámara con la ventana en el borde
+  v.undo(); v.removeAll(77); expect(v.items.length).toBe(0); v.undo(); expect(v.items.length).toBe(2)
+})

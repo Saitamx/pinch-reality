@@ -55,7 +55,7 @@ Causa: el codificador H.264 por hardware de la gráfica integrada. Medido solo, 
 
 ## Pruebas
 
-- `npm test`: 90 de 90.
+- `npm test`: 92 de 92.
 - `npm run test:e2e`: 28 de 28 en Chrome sobre la versión compilada, con capturas de referencia de ambos lados. Las dos de grabación se ejecutan solas porque dependen del reloj; una falló por tiempo al correr junto a las demás.
 - Ese total de extremo a extremo es de una versión anterior. Sobre la del 31-12-2026 solo se corrieron formato, cámara, manos y clip: 8 de 8. Falta repetir el resto cuando el equipo no esté grabando.
 - Cinco ventanas de video y grabando, con manos simuladas: 29 cuadros por segundo en 9:16 y en 16:9, sin aviso de pérdida.

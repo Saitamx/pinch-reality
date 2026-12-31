@@ -34,3 +34,10 @@ export function sampleKeys(keys: Key[], t: number): XF {
   return lerpXF(keys[lo].xf, keys[hi].xf, (t - keys[lo].t) / (keys[hi].t - keys[lo].t || 1))
 }
 export const settle = (from: XF, to: XF, k: number) => lerpXF(from, to, outBack(k))
+
+/** Se está sacando de la pantalla: más de la mitad quedó afuera, o la mano llegó al borde con una parte ya afuera. La cámara no ve una mano que pasa el borde. */
+export function leaving(q: Pt[], hand: Pt | null, w: number, h: number): boolean {
+  let out = 0; const N = 8
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const u = (i + .5) / N, v = (j + .5) / N, x = (q[0].x * (1 - u) + q[1].x * u) * (1 - v) + (q[3].x * (1 - u) + q[2].x * u) * v, y = (q[0].y * (1 - u) + q[1].y * u) * (1 - v) + (q[3].y * (1 - u) + q[2].y * u) * v; if (x < 0 || x > w || y < 0 || y > h) out++ }
+  const f = out / (N * N), m = Math.min(w, h) * .07; return f > .5 || !!hand && f > .2 && (hand.x < m || hand.x > w - m || hand.y < m || hand.y > h - m)
+}

@@ -57,7 +57,7 @@ Las esquinas siguen tus yemas en cualquier giro. Si giras las manos en sentidos 
 
 Inclina levemente la cabeza hacia tu derecha para el filtro siguiente y hacia tu izquierda para el anterior.
 
-**Ventanas de video:** cada cuadro quieto abre un video con la forma exacta de tus dedos y lo deja fijo. Se mueven con una pinza y se sueltan abriendo un poco los dedos. Los seis clips de `public/anio` son de Wikimedia Commons: al publicar hay que nombrar a sus autores (`public/anio/CREDITOS.md`), y las licencias BY-SA piden compartir el resultado con la misma licencia. También puedes agregar los tuyos.
+**Ventanas de video:** cada cuadro quieto abre un video con la forma exacta de tus dedos y lo deja fijo. Se mueven con una pinza y se sueltan abriendo un poco los dedos. Para borrar una ventana o un recorte, sácalo por un borde y suéltalo; Ctrl Z lo recupera y «Limpiar pantalla» quita todo. Los seis clips de `public/anio` son de Wikimedia Commons: al publicar hay que nombrar a sus autores (`public/anio/CREDITOS.md`), y las licencias BY-SA piden compartir el resultado con la misma licencia. También puedes agregar los tuyos.
 
 **Formato:** Creator y Live graban en 9:16 o 16:9. Cambiarlo recarga la página. Demo y Cinematic son verticales.
 

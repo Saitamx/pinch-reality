@@ -1,6 +1,6 @@
 import { H, W, type Hand, type Pt, type Quad, type XF } from '../types.ts'
 import { clamp, dist, outCubic, validQuad } from '../geometry/quad.ts'
-import { grip, manipulate, unplace, type Grip } from '../geometry/transform.ts'
+import { grip, leaving, manipulate, place, unplace, type Grip } from '../geometry/transform.ts'
 import { ConfirmDetector, PinchDetector, pinchPoint, quadFrom } from '../scene/gestures.ts'
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type WinClip = { id: string; name: string; url: string; thumb?: string; own?: boolean; credit?: string }
@@ -63,19 +63,32 @@ export class Windows {
     // Si se abre una mano se suelta todo. Queda donde estaba al empezar a abrir los dedos, sin arrastrarse con ese gesto.
     if (!k || this.held && [...this.key].some(x => !k.includes(x))) { const o = this.key.includes('L') && !A.on ? this.pl.opening : this.pr.opening, p = this.held && this.past.filter(p => p.t < o).at(-1); if (p) this.held!.xf = p.xf; this.pl.drop(t, a); this.pr.drop(t, b); return this.release() }
     const pts = [k.includes('L') ? a! : null, k.includes('R') ? b! : null].filter((p): p is Pt => !!p)
-    if (this.held !== w || k !== this.key) { this.held = w; this.key = k; this.g = grip(pts, w.xf); this.items = [...this.items.filter(x => x !== w), w] } else w.xf = manipulate(this.g!, pts)
+    if (this.held !== w || k !== this.key) { if (this.held !== w) this.from = { ...w.xf }; this.sel = w.id; this.held = w; this.key = k; this.g = grip(pts, w.xf); this.items = [...this.items.filter(x => x !== w), w] } else w.xf = manipulate(this.g!, pts)
+    this.hand = pts.length === 1 ? pts[0] : null
     this.past = [...this.past.filter(p => t - p.t < .7), { t, xf: w.xf }]
     this.over = { id: w.id, held: true }
   }
-  private release() { const w = this.held; this.held = null; this.key = ''; this.g = null; this.lost = NaN; this.over = null; this.past = []; if (w && (w.xf.x < 0 || w.xf.x > W || w.xf.y < 0 || w.xf.y > H)) this.drop(w) }
-  /** Arrastrar casi por completo fuera de la pantalla la quita. */
+  shape = (w: Win) => w.poly.map(p => place(w.xf, p))
+  /** Ventana tomada que se borraría si se suelta ahora. */
+  get doomed(): Win | null { const w = this.held ?? this.mouse?.w ?? null; return w && leaving(this.shape(w), this.hand, W, H) ? w : null }
+  /** La última que se tocó: es la que borra Supr. */
+  sel: number | null = null; private hand: Pt | null = null; private from: XF | null = null
+  private gone: { w: Win; at: number }[] = []; private dying: { w: Win; at: number }[] = []
+  get undoAt() { return this.gone.at(-1)?.at ?? -1 }
+  /** Borra con animación y deja la ventana recuperable donde estaba antes de tomarla. */
+  remove(w: Win, at = performance.now(), back: XF = w.xf) { this.dying.push({ w: { ...w }, at: performance.now() }); this.gone.push({ w: { ...w, xf: back }, at }); if (this.gone.length > 40) this.gone.shift(); if (this.sel === w.id) this.sel = null; this.drop(w) }
+  removeAll(at: number) { for (const w of this.items.slice()) this.remove(w, at); this.over = null; this.placed = null }
+  undo() { const at = this.undoAt; if (at < 0) return false; while (this.undoAt === at) { const { w } = this.gone.pop()!; this.items.push({ ...w, born: -9 }); void this.video(w.clip)?.play().catch(() => {}) } this.onChange(); return true }
+  private release() { const w = this.held, bye = this.doomed, back = this.from; this.hand = null; this.from = null; this.held = null; this.key = ''; this.g = null; this.lost = NaN; this.over = null; this.past = []; if (w && bye) this.remove(w, performance.now(), back ?? w.xf) }
+  /** Con el ratón también se borra al sacarla de la pantalla. */
   mouse: { w: Win; g: Grip } | null = null
-  down(p: Pt) { const w = this.hit(p); if (!w) return false; this.mouse = { w, g: grip([p], w.xf) }; this.items = [...this.items.filter(x => x !== w), w]; return true }
+  down(p: Pt) { const w = this.hit(p); if (!w) return false; this.sel = w.id; this.from = { ...w.xf }; this.hand = null; this.mouse = { w, g: grip([p], w.xf) }; this.items = [...this.items.filter(x => x !== w), w]; return true }
   move(p: Pt) { if (!this.mouse) return false; this.mouse.w.xf = manipulate(this.mouse.g, [p]); return true }
   up() { if (!this.mouse) return false; const w = this.mouse.w; this.mouse = null; this.held = w; this.release(); return true }
   draw(c: Ctx, t: number, hints: boolean) {
-    for (const w of this.items) {
-      const v = this.video(w.clip), k = outCubic((t - w.born) / .45), x = -w.w / 2, y = -w.h / 2, o = this.over?.id === w.id ? this.over : null, P = new Path2D(); w.poly.forEach((p, i) => i ? P.lineTo(p.x, p.y) : P.moveTo(p.x, p.y)); P.closePath(); if (v?.paused) void v.play().catch(() => {})
+    this.dying = this.dying.filter(d => performance.now() - d.at < 320)
+    for (const w of [...this.items, ...this.dying.map(d => d.w)]) {
+      const end = this.dying.find(d => d.w === w), v = this.video(w.clip), k = end ? 1 - clamp((performance.now() - end.at) / 320) : outCubic((t - w.born) / .45), x = -w.w / 2, y = -w.h / 2, o = this.over?.id === w.id ? this.over : null, P = new Path2D(); w.poly.forEach((p, i) => i ? P.lineTo(p.x, p.y) : P.moveTo(p.x, p.y)); P.closePath(); if (v?.paused && !end) void v.play().catch(() => {})
       c.save(); c.translate(w.xf.x, w.xf.y); c.rotate(w.xf.a); c.scale(w.xf.s * (.86 + .14 * k), w.xf.s * Math.max(.02, k)); c.globalAlpha *= clamp(k * 1.6)
       c.save(); c.lineJoin = 'round'; for (const [l, o] of [[34, .07], [22, .1], [12, .14]]) { c.lineWidth = l; c.strokeStyle = `rgba(0,0,0,${o})`; c.stroke(P) } c.fillStyle = '#0B1212'; c.fill(P); c.restore() // sombra sin desenfoque: con varias ventanas frenaba la grabación
       c.save(); c.clip(P)
@@ -85,7 +98,7 @@ export class Windows {
         const g = c.createLinearGradient(0, -f * 2.6, 0, 0); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.72)'); c.fillStyle = g; c.fillRect(-w.w, -f * 2.6, L + 2 * w.w, f * 2.6 + w.h); c.fillStyle = '#fff'; c.fillText(w.clip.name, L / 2, -f * .7, L - f * 1.6); c.restore()
       }
       const fl = 1 - clamp((t - w.born) / .5); if (fl > 0) { c.fillStyle = `rgba(255,255,255,${fl * .8})`; c.fillRect(x, y, w.w, w.h) } c.restore()
-      c.lineWidth = (o ? 7 : 4) / w.xf.s; c.strokeStyle = o ? o.held ? '#D6FF4B' : '#59F3E4' : 'rgba(255,255,255,.92)'; if (o && !o.held && hints) c.setLineDash([22, 14]); c.lineJoin = 'round'; c.stroke(P); c.restore()
+      c.lineWidth = (o || hints && this.sel === w.id ? 7 : 4) / w.xf.s; c.strokeStyle = o ? o.held ? '#D6FF4B' : '#59F3E4' : 'rgba(255,255,255,.92)'; if (o && !o.held && hints) c.setLineDash([22, 14]); c.lineJoin = 'round'; c.stroke(P); c.restore()
     }
   }
 }

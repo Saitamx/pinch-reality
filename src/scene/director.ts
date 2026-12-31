@@ -1,6 +1,6 @@
 import { H, W, type Capture, type Cue, type Face, type Hand, type Observation, type Pt, type Quad, type Source, type StyleId, type XF } from '../types.ts'
 import { bounds, centroid, cropBox, inside, overlap, type Box } from '../geometry/quad.ts'
-import { grip, manipulate, place, type Grip } from '../geometry/transform.ts'
+import { grip, leaving, manipulate, place, type Grip } from '../geometry/transform.ts'
 import { cover, orientedSize, project, unproject, type View } from '../geometry/project.ts'
 import { ConfirmDetector, FistDetector, FrameDetector, PinchDetector, T, pinchPoint, quadFrom } from './gestures.ts'
 import { next, type Ev, type State } from './machine.ts'
@@ -48,7 +48,7 @@ export class Director {
   private handsGone = NaN; private heldQ: Quad | null = null; private heldT = -9
   /** Último gesto de confirmación visto, sirviera o no para capturar. */
   confirmed: { t: number; used: boolean } | null = null
-  private undoStack: { id: string; before: LayerTake | null }[] = []
+  private undoStack: { id: string; before: LayerTake | null; at: number }[] = []
   constructor(public view: View, public source: Source, private hooks: Hooks, seed = 7) { this.take = newTake(seed) }
 
   get active() { return this.take.layers.find(l => l.id === this.take.activeId && l.tRemoved === null) ?? null }
@@ -58,7 +58,7 @@ export class Director {
     this.cues.push(c); this.hooks.onEvent?.(c)
   }
   private save(l: LayerTake, before: LayerTake | null = { ...l, keys: l.keys.slice(), skins: l.skins.slice() }) {
-    this.undoStack.push({ id: l.id, before }); if (this.undoStack.length > 60) this.undoStack.shift()
+    this.undoStack.push({ id: l.id, before, at: performance.now() }); if (this.undoStack.length > 60) this.undoStack.shift()
   }
 
   /** En vivo el rostro llega por su cuenta: es más rápido que las manos y un guiño dura muy poco. */
@@ -160,6 +160,7 @@ export class Director {
       if (!this.gripKey) this.grab(t, l)
       this.gripKey = key; this.grip = grip(pts, xfAt(l, t)); return
     }
+    this.pin = pts.length === 1 ? pts[0] : null
     if (this.grip && pts.length) l.keys.push({ t, xf: manipulate(this.grip, pts) })
   }
   /** Contorno del objeto en composición. */
@@ -181,9 +182,13 @@ export class Director {
     const a = this.base(l, xfAt(l, t)), b = this.base(l, l.home)
     return Math.hypot(a.x - b.x, a.y - b.y) <= T.magnet * W
   }
+  private pin: Pt | null = null
+  /** El recorte tomado se borraría si se suelta ahora. */
+  leaving(t: number) { const l = this.active; return this.handy && this.state === 'Movimiento' && !!l?.assets && leaving(this.box(l, xfAt(l, t), 0), this.gripKey ? this.pin : null, W, H) }
   private release(t: number) {
-    const l = this.active; this.grip = null; this.gripKey = ''
+    const l = this.active, bye = this.leaving(t); this.grip = null; this.gripKey = ''
     if (!l || this.state !== 'Movimiento') return
+    if (bye) return this.remove(t, true) // tomarlo ya guardó su lugar anterior: deshacer lo devuelve ahí
     // En vivo no hay imán: el recorte se queda justo donde lo dejas.
     if (!this.handy && this.nearHome(l, t)) this.settle(t, l, true)
     else { this.go('soltar-lejos'); this.log(t, 'soltar', l) }
@@ -290,9 +295,12 @@ export class Director {
   begin(t: number) { const l = this.active; if (l?.assets && this.state !== 'Movimiento') this.grab(t, l); return l }
   put(t: number, xf: XF) { this.active?.keys.push({ t, xf }) }
   end(t: number) { this.release(t) }
-  remove(t: number) {
+  get undoAt() { return this.undoStack.at(-1)?.at ?? -1 }
+  /** Borra todos los recortes. Un solo deshacer los recupera juntos. */
+  removeAll(t: number, at: number) { for (const l of this.take.layers) if (l.tRemoved === null && l.assets) { this.save(l); this.undoStack.at(-1)!.at = at; l.tRemoved = t } this.cancelStyle(t); this.take.activeId = null; this.grip = null; this.gripKey = ''; this.log(t, 'borrar', null); this.another(t) }
+  remove(t: number, saved = false) {
     const l = this.active; if (!l) return
-    this.save(l); this.cancelStyle(t); l.tRemoved = t; this.take.activeId = null; this.grip = null; this.gripKey = ''; this.log(t, 'borrar', l); this.another(t)
+    if (!saved) this.save(l); this.cancelStyle(t); l.tRemoved = t; this.take.activeId = null; this.grip = null; this.gripKey = ''; this.log(t, 'borrar', l); this.another(t)
   }
   /** Esc: primero el gesto, después la solicitud, por último la captura. */
   cancel(t: number): string | null {
