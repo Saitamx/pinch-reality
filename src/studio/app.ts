@@ -111,7 +111,8 @@ export class App {
   private portalQuads(d: Director, t: number): Quad[] {
     if (d.state !== 'Buscar' && d.state !== 'Armado' || this.wear.touchOn && this.wear.touch.busy) return []
     const both = !!d.take.track.hand('left', t) && !!d.take.track.hand('right', t)
-    if (both) { if (this.fxShuffle && this.fxGone > 0 && t - this.fxGone > .4) this.nextFx(true); this.fxGone = -1 } else if (this.fxGone < 0 || t < this.fxGone) this.fxGone = t
+    if (both) { if (this.fxShuffle && this.fxGone > 0 && t - this.fxGone > .4) this.nextFx(true); this.fxGone = -1; if (this.fxMoved === 'elegido') this.fxMoved = 'usado' } else if (this.fxGone < 0 || t < this.fxGone) this.fxGone = t
+    else if (this.fxMoved === 'usado' && !this.fxShuffle && t - this.fxGone > 1.2) { this.fxMoved = ''; if (this.handFx !== 'video') { this.handFx = FX[0].id; this.onChange() } }
     // El cuadro acompaña cualquier giro: solo se cierra al retirar las manos o al pellizcar con ambas.
     const s = this.seenHands, l = d.take.track.hand('left', t)?.h, r = d.take.track.hand('right', t)?.h; if (t < s.lt || t < s.rt) { s.l = s.r = null; s.lt = s.rt = -9 }
     if (l) { s.l = l; s.lt = t } if (r) { s.r = r; s.rt = t }
@@ -154,6 +155,9 @@ export class App {
   }
   /** Como en Finger Quad: cada vez que las manos vuelven, aparece otro filtro. */
   fxShuffle = false; private fxGone = -1
+  /** Lo elegido con la cabeza dura hasta usarlo en un cuadro y bajar las manos: el próximo cuadro parte otra vez con el primer filtro. Lo elegido en el panel se respeta. */
+  private fxMoved: '' | 'elegido' | 'usado' = ''
+  pickFx(id: FxId | 'no' | 'video') { this.handFx = id; this.fxMoved = '' }
   nextFx(skipNone = false) { this.stepFx(1, skipNone) }
   private toast = { text: '', at: -9e9 }; private tilt = new TiltDetector(); tiltOn = true
   /** Con ventanas de video, el mismo gesto elige el próximo país. */
@@ -161,7 +165,7 @@ export class App {
     const V = this.windows
     if (this.handFx === 'video') { if (!V.clips.length) return; V.next = (V.next + dir + V.clips.length) % V.clips.length; V.warm(); this.toast = { text: V.clips[V.next].name, at: performance.now() }; return this.onChange() }
     const F: (FxId | 'no')[] = FX.filter(f => f.id !== 'invisible' || this.hasPlate).map(f => f.id); if (!skipNone) F.push('no')
-    const i = F.indexOf(this.handFx); this.handFx = F[(i < 0 ? 0 : i + dir + F.length) % F.length]; this.toast = { text: FX.find(f => f.id === this.handFx)?.name ?? 'Sin efecto', at: performance.now() }; this.onChange()
+    const i = F.indexOf(this.handFx); this.handFx = F[(i < 0 ? 0 : i + dir + F.length) % F.length]; this.toast = { text: FX.find(f => f.id === this.handFx)?.name ?? 'Sin efecto', at: performance.now() }; this.fxMoved = 'elegido'; this.onChange()
   }
   /** Nombre del filtro o país por un instante. No entra en la grabación. */
   private drawToast() {
