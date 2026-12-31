@@ -37,6 +37,8 @@ const close = (a: Stroke2[], b: Stroke2[]) => a.length === b.length && a.every((
 /** Miniatura del centro del recorte: dice si el objeto sigue siendo el mismo aunque los dedos se muevan en el borde. */
 const thumb = (f: Bmp, b: Box) => { const c = make(12, 12), g = ctx(c, true); g.drawImage(f, b[0] + b[2] * .24, b[1] + b[3] * .2, b[2] * .52, b[3] * .6, 0, 0, 12, 12); return g.getImageData(0, 0, 12, 12).data }
 const alike = (a: Uint8ClampedArray, b: Uint8ClampedArray) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 48) n++; return n < a.length / 4 * .1 }
+/** Al abrir o recargar se parte limpio: sin prendas ni ambiente. Solo se conservan cuando la página se reabre sola para cambiar de formato. */
+const KEEP = (() => { try { return !!sessionStorage.getItem('re.abrir') } catch { return false } })()
 /** Coordina fuente, visión, toma, render y grabación. La interfaz solo llama métodos de aquí. */
 export class App {
   mode: Source = 'demo'; kind: DemoKind = 'planta'
@@ -99,10 +101,10 @@ export class App {
   }
   private latAt = 0
   private frameCount(d: Director) { const v = this.handFx === 'video' && d.source !== 'demo' && this.mode !== 'cinematic', k = v ? this.windows.still.progress : d.confirm.mode === 'still' && !this.rec.active ? d.confirm.progress : 0; return k > .02 ? Math.ceil(3 * (1 - k)) : 0 }
-  readonly ambient = (() => { const a = new Ambient(); try { const s = localStorage.getItem('re.ambiente'); if (AMB.some(x => x.id === s)) a.id = s as AmbId } catch { /* sin almacenamiento */ } return a })()
+  readonly ambient = (() => { const a = new Ambient(); if (KEEP) try { const s = localStorage.getItem('re.ambiente'); if (AMB.some(x => x.id === s)) a.id = s as AmbId } catch { /* sin almacenamiento */ } return a })()
   setAmbient(id: AmbId) { this.ambient.id = id; try { localStorage.setItem('re.ambiente', id) } catch { /* sin almacenamiento */ } this.onChange() }
   // ── Vestuario ─────────────────────────────────────────────
-  readonly wear = (() => { const w = new Wardrobe(); try { const s = JSON.parse(localStorage.getItem('re.vestuario2') ?? '{}'); w.touchOn = s.touch === true; for (const z of ZONES) if (Number.isInteger(s[z]) && s[z] > 0 && s[z] < WEAR[z].length) w.on[z] = s[z] } catch { /* sin almacenamiento */ } return w })()
+  readonly wear = (() => { const w = new Wardrobe(); try { const s = JSON.parse(localStorage.getItem('re.vestuario2') ?? '{}'); w.touchOn = s.touch === true; if (KEEP) for (const z of ZONES) if (Number.isInteger(s[z]) && s[z] > 0 && s[z] < WEAR[z].length) w.on[z] = s[z] } catch { /* sin almacenamiento */ } return w })()
   private keepWear() { try { localStorage.setItem('re.vestuario2', JSON.stringify({ touch: this.wear.touchOn, ...this.wear.on })) } catch { /* sin almacenamiento */ } if (this.wear.active) this.wear.warm(); this.onChange() }
   setWear(z: Zone | null, i = 0) { if (z) this.wear.set(z, i); else this.wear.clear(); this.keepWear() }
   setWearTouch(on: boolean) { this.wear.touchOn = on; this.wear.touch.reset(); this.keepWear() }
@@ -112,8 +114,7 @@ export class App {
   private portalQuads(d: Director, t: number): Quad[] {
     if (d.state !== 'Buscar' && d.state !== 'Armado' || this.wear.touchOn && this.wear.touch.busy) return []
     const both = !!d.take.track.hand('left', t) && !!d.take.track.hand('right', t)
-    if (both) { if (this.fxShuffle && this.fxGone > 0 && t - this.fxGone > .4) this.nextFx(true); this.fxGone = -1; if (this.fxMoved === 'elegido') this.fxMoved = 'usado' } else if (this.fxGone < 0 || t < this.fxGone) this.fxGone = t
-    else if (this.fxMoved === 'usado' && !this.fxShuffle && t - this.fxGone > 1.2) { this.fxMoved = ''; if (this.handFx !== 'video') { this.handFx = FX[0].id; this.onChange() } }
+    if (both) { if (this.fxMoved && !this.fxShuffle && this.handFx !== 'video' && (!this.fxUp || performance.now() - this.fxSeen > 1200)) { this.fxMoved = false; this.handFx = FX[0].id; this.onChange() } this.fxUp = true; this.fxSeen = performance.now(); if (this.fxShuffle && this.fxGone > 0 && t - this.fxGone > .4) this.nextFx(true); this.fxGone = -1 } else if (this.fxGone < 0 || t < this.fxGone) this.fxGone = t
     // El cuadro acompaña cualquier giro: solo se cierra al retirar las manos o al pellizcar con ambas.
     const s = this.seenHands, l = d.take.track.hand('left', t)?.h, r = d.take.track.hand('right', t)?.h; if (t < s.lt || t < s.rt) { s.l = s.r = null; s.lt = s.rt = -9 }
     if (l) { s.l = l; s.lt = t } if (r) { s.r = r; s.rt = t }
@@ -156,9 +157,9 @@ export class App {
   }
   /** Como en Finger Quad: cada vez que las manos vuelven, aparece otro filtro. */
   fxShuffle = false; private fxGone = -1
-  /** Lo elegido con la cabeza dura hasta usarlo en un cuadro y bajar las manos: el próximo cuadro parte otra vez con el primer filtro. Lo elegido en el panel se respeta. */
-  private fxMoved: '' | 'elegido' | 'usado' = ''
-  pickFx(id: FxId | 'no' | 'video') { this.handFx = id; this.fxMoved = '' }
+  /** Lo elegido con la cabeza vale para el cuadro que está en pantalla: cada cuadro nuevo parte con el primer filtro, aunque la cabeza se haya inclinado antes de levantar las manos. Lo elegido en el panel se respeta. */
+  private fxMoved = false; private fxUp = false; private fxSeen = 0
+  pickFx(id: FxId | 'no' | 'video') { this.handFx = id; this.fxMoved = false }
   nextFx(skipNone = false) { this.stepFx(1, skipNone) }
   private toast = { text: '', at: -9e9 }; private tilt = new TiltDetector(); tiltOn = true
   /** Con ventanas de video, el mismo gesto elige el próximo país. */
@@ -166,7 +167,7 @@ export class App {
     const V = this.windows
     if (this.handFx === 'video') { if (!V.clips.length) return; V.next = (V.next + dir + V.clips.length) % V.clips.length; V.warm(); this.toast = { text: V.clips[V.next].name, at: performance.now() }; return this.onChange() }
     const F: (FxId | 'no')[] = FX.filter(f => f.id !== 'invisible' || this.hasPlate).map(f => f.id); if (!skipNone) F.push('no')
-    const i = F.indexOf(this.handFx); this.handFx = F[(i < 0 ? 0 : i + dir + F.length) % F.length]; this.toast = { text: FX.find(f => f.id === this.handFx)?.name ?? 'Sin efecto', at: performance.now() }; this.fxMoved = 'elegido'; this.onChange()
+    const i = F.indexOf(this.handFx); this.handFx = F[(i < 0 ? 0 : i + dir + F.length) % F.length]; this.toast = { text: FX.find(f => f.id === this.handFx)?.name ?? 'Sin efecto', at: performance.now() }; this.fxMoved = true; this.onChange()
   }
   /** Nombre del filtro o país por un instante. No entra en la grabación. */
   private drawToast() {
@@ -228,7 +229,7 @@ export class App {
     this.onChange()
   }
   private async startVision() {
-    this.closeVision(); this.head.reset(); this.wear.reset(); if (this.wear.active) this.wear.warm(); this.visionState = 'cargando'; this.visionError = ''; this.onChange()
+    this.closeVision(); this.fxUp = false; this.head.reset(); this.wear.reset(); if (this.wear.active) this.wear.warm(); this.visionState = 'cargando'; this.visionError = ''; this.onChange()
     const p = this.pump = new Pump(this.live.view, o => {
       const before = this.director.cues.length; this.head.seen(o.t, this.live.now()); const vid = this.handFx === 'video', V = this.windows, was = V.over?.held, dz = this.wear.touchOn && ['Buscar', 'Armado'].includes(this.director.state) && !was ? this.wear.hands(o.t, o.left, o.right) : null, own = this.wear.touchOn && this.wear.touch.busy; if (dz) { this.toast = { text: WEAR[dz][this.wear.on[dz]], at: performance.now() }; this.director.confirm.hold(o.t); this.keepWear() } this.director.gate.confirm = !vid; V.observe(o.t, own ? null : o.left, own ? null : o.right, vid && ['Buscar', 'Armado'].includes(this.director.state)); this.director.observe(V.over?.held || was || own ? { ...o, left: null, right: null } : o); if (this.director.state === 'Movimiento') V.sel = null; if (V.over?.held || was || own) this.director.take.track.obs[this.director.take.track.obs.length - 1] = o; this.prepare(o.t); p.clothEvery = this.wear.solid ? .55 : .1; p.faceEvery = this.wear.active ? this.wear.dressing && this.wear.solid ? .09 : .05 : this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
       if (this.director.cues.length > before) this.mark(o.t)

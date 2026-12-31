@@ -57,7 +57,7 @@ En Creator y Live, el marco de tus dedos transforma en vivo lo que encierra, tam
 
 Las esquinas siguen tus yemas en cualquier giro. Si giras las manos en sentidos opuestos, los lados se cruzan y el filtro queda en ambas partes. Para capturar un objeto hay que volver a un cuadro sin cruces.
 
-Inclina levemente la cabeza hacia tu derecha para el filtro siguiente y hacia tu izquierda para el anterior. Al bajar las manos, el próximo cuadro vuelve a partir con Cyberpunk; lo que elijas en el panel se mantiene.
+Inclina levemente la cabeza hacia tu derecha para el filtro siguiente y hacia tu izquierda para el anterior. Cada cuadro nuevo parte con Cyberpunk; lo que elijas en el panel se mantiene hasta recargar. Al recargar se quitan también las prendas y el ambiente.
 
 **Ventanas de video:** cada cuadro quieto abre un video con la forma exacta de tus dedos y lo deja fijo. Se mueven con una pinza y se sueltan abriendo un poco los dedos. Para borrar una ventana o un recorte, sácalo por un borde y suéltalo; Ctrl Z lo recupera y «Limpiar pantalla» quita todo. Los seis clips de `public/anio` son de Wikimedia Commons: al publicar hay que nombrar a sus autores (`public/anio/CREDITOS.md`), y las licencias BY-SA piden compartir el resultado con la misma licencia. También puedes agregar los tuyos.
 
