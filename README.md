@@ -43,7 +43,7 @@ Versión compilada: `npm run build` y luego `npm start`, en la misma dirección.
 | E | Siguiente efecto dentro del marco de los dedos |
 | C · G · H | Cámara · guías · ocultar controles |
 
-Con las manos: índices y pulgares forman el marco, un guiño confirma, una pinza mueve y dos pinzas escalan y giran. Con ratón: arrastra un rectángulo, mueve la copia y usa la rueda para escalar (con Mayús, girar). Si el guiño no te acomoda, elige asentir o abrir la boca en «Confirmar con».
+Con las manos: índices y pulgares forman el marco, dejar el cuadro quieto confirma con una cuenta 3, 2, 1 (o un guiño, si lo eliges), una pinza mueve y dos pinzas escalan y giran. Con ratón: arrastra un rectángulo, mueve la copia y usa la rueda para escalar (con Mayús, girar). Si el guiño no te acomoda, elige asentir o abrir la boca en «Confirmar con».
 
 **Tomar un recorte con la mano.** Aparece justo donde lo capturaste, encima del original. Pon una mano sobre él: el contorno celeste avisa que está al alcance. Junta índice y pulgar, o cierra la mano, y el contorno pasa a verde: ya lo tienes. Muévelo y separa los dedos para soltarlo; se queda ahí y puedes volver a tomarlo cuando quieras. Para enmarcar otro objeto, retira ambas manos un momento y vuelve con ellas abiertas. Un puño fuera de los recortes borra el activo.
 
@@ -54,6 +54,12 @@ En Creator y Live, el marco de tus dedos transforma en vivo lo que encierra, tam
 **Capa de invisibilidad.** Deja la cámara fija y pulsa «Invisible». Sal de la escena: cuando la cámara ya no te ve, cuenta 3, 2, 1 con un aviso sonoro y guarda el fondo vacío. Si vuelves antes, la cuenta parte de nuevo. Al terminar suena un aviso más agudo; vuelve y haz el cuadro: lo que encierres muestra lo que hay detrás. La luz se corrige sola. Si mueves la cámara, usa «Capturar fondo otra vez». El fondo queda solo en memoria.
 
 Las esquinas siguen tus yemas en cualquier giro. Si giras las manos en sentidos opuestos, los lados se cruzan y el filtro queda en ambas partes. Para capturar un objeto hay que volver a un cuadro sin cruces.
+
+Inclina levemente la cabeza hacia tu derecha para el filtro siguiente y hacia tu izquierda para el anterior.
+
+**Ventanas de video:** cada cuadro quieto abre un video con la forma exacta de tus dedos y lo deja fijo. Se mueven con una pinza y se sueltan abriendo un poco los dedos. Los seis clips de `public/anio` son de Wikimedia Commons: al publicar hay que nombrar a sus autores (`public/anio/CREDITOS.md`), y las licencias BY-SA piden compartir el resultado con la misma licencia. También puedes agregar los tuyos.
+
+**Formato:** Creator y Live graban en 9:16 o 16:9. Cambiarlo recarga la página. Demo y Cinematic son verticales.
 
 El filtro se graba en la toma y desaparece al capturar, para dejar limpio el objeto. El recorte siempre usa la imagen original.
 
