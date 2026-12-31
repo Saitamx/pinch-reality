@@ -34,6 +34,7 @@ Se descargan de `huggingface.co/litert-community` (Apache-2.0 según sus fichas)
 | hand_landmarker.task | MediaPipe-HandLandmarker-Full | fbc2a300… |
 | face_landmarker.task | MediaPipe-FaceLandmarker | 64184e22… |
 | interactive_segmentation.task | MediaPipe-InteractiveSegmenter-MagicTouch | 38431bc6… |
+| selfie_multiclass_256x256.tflite | MediaPipe Selfie Multiclass, desde `storage.googleapis.com/mediapipe-models` (Apache-2.0 según su [ficha](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Multiclass%20Segmentation.pdf)) | c6748b12… |
 
 El WASM se copia desde el paquete instalado, así que biblioteca y binarios tienen siempre la misma versión.
 

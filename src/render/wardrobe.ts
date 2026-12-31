@@ -3,14 +3,19 @@ import { clamp, lerp } from '../geometry/quad.ts'
 import { HeadFilter, KEYS, TouchDetector, fitHead, place, type Head, type V3, type Zone } from '../geometry/head.ts'
 import { palm } from '../scene/gestures.ts'
 import { TAU, ctx, make, type Ctx } from './canvas.ts'
+import { Garment } from './garment.ts'
 import type { Bmp } from '../scene/take.ts'
 /** Vestuario en vivo: modelos propios en 3D anclados a la pose del rostro. Van encima de lo que lleva la persona; no borran su ropa. Medidas en centímetros. */
 export const WEAR: Record<Zone, string[]> = {
   gafas: ['Sin gafas', 'De sol', 'Redondas de metal', 'Aviador dorado', 'Visor cyberpunk'],
   jockey: ['Sin jockey', 'De mezclilla', 'Negro con rayo', 'De cotelé', 'Sombrero de pescador'],
   collar: ['Sin collar', 'Cadena dorada', 'Perlas', 'Plata con medalla', 'Neón celeste'],
+  torso: ['Tu ropa', 'Mezclilla', 'Escocés rojo', 'Camuflaje', 'Blanco', 'Holográfico'],
+  pantalon: ['Tu pantalón', 'Mezclilla', 'Cotelé', 'Camuflaje', 'Negro'],
 }
 export const ZONES = Object.keys(WEAR) as Zone[]
+/** Prendas en 3D. Torso y pantalón cambian la tela de lo que ya se lleva. */
+const SOLID: Zone[] = ['gafas', 'jockey', 'collar']
 const FABRIC = 0, METAL = 1, LENS = 2, NEON = 3, PEARL = 4, GLOSS = 5, VISOR = 6, SCAN = 7, SUN = 8, GLASS = 9
 type Mesh = { v: number[]; i: number[] }
 /** `tex`: tela o textura del modelo. `r`: aspereza. `at`: desplazamiento y escala de un modelo ya armado. */
@@ -132,16 +137,19 @@ void main(){
 type GL = WebGL2RenderingContext
 export class Wardrobe {
   /** Prenda puesta en cada zona. 0: ninguna. */
-  on: Record<Zone, number> = { gafas: 0, jockey: 0, collar: 0 }
+  on: Record<Zone, number> = { gafas: 0, jockey: 0, collar: 0, torso: 0, pantalon: 0 }; readonly cloth = new Garment(BASE)
   /** Cambiar tocándose con los dos índices. Es una función extra: apagada no toca nada de lo demás. */
   touchOn = false; readonly touch = new TouchDetector(); head: Head | null = null
-  private filter = new HeadFilter(); private hist: Head[] = []; private at: Record<Zone, number> = { gafas: -9e9, jockey: -9e9, collar: -9e9 }; private cv = document.createElement('canvas'); private gl: GL | null = null; private tried = false; private u: Record<string, WebGLUniformLocation | null> = {}
+  private filter = new HeadFilter(); private hist: Head[] = []; private at: Record<Zone, number> = { gafas: -9e9, jockey: -9e9, collar: -9e9, torso: -9e9, pantalon: -9e9 }; private cv = document.createElement('canvas'); private gl: GL | null = null; private tried = false; private u: Record<string, WebGLUniformLocation | null> = {}
   private bufs = new Map<string, { p: Part; b: Buf; y: [number, number] }[]>(); private occ: Buf[] = []; private mix: Bmp | null = null; private lit = ctx(make(8, 8), true); private light: V3 = [1, 1, 1]; private key: V3 = [-.4, .7, .62]; private litT = 0
   private room = make(128, 128); private envTex: WebGLTexture | null = null; private envT = 0; private tex = new Map<string, WebGLTexture[] | null>(); private loading = new Set<string>()
   get wearing() { return ZONES.some(z => this.on[z]) } get active() { return this.touchOn || this.wearing }
-  set(z: Zone, i: number) { this.on[z] = (i + WEAR[z].length) % WEAR[z].length; this.at[z] = performance.now() }
+  get solid() { return SOLID.some(z => this.on[z]) }
+  /** ¿Hay que mirar la ropa? Solo si se cambió su tela. */
+  get dressing() { return !!(this.on.torso || this.on.pantalon) }
+  set(z: Zone, i: number) { this.on[z] = (i + WEAR[z].length) % WEAR[z].length; this.at[z] = performance.now(); if (z === 'torso' || z === 'pantalon') this.cloth.at = this.at[z] }
   clear() { for (const z of ZONES) this.on[z] = 0 }
-  reset() { this.head = null; this.hist = []; this.filter.reset(); this.touch.reset() }
+  reset() { this.head = null; this.hist = []; this.filter.reset(); this.touch.reset(); this.cloth.reset() }
   /** Pose nueva del rostro. */
   see(t: number, rot: number[] | undefined, pts: { x: number; y: number }[] | undefined, mirror: boolean) {
     if (!rot || !pts || pts.length !== KEYS.length) return; const h = fitHead(t, rot, pts, mirror); if (!h) return
@@ -174,7 +182,7 @@ export class Wardrobe {
     const d = MODELS[k]; if (!d) return put(build(z, i)); if (!this.loading.has(k)) { this.loading.add(k); const g = this.gl; model(d).then(p => { if (this.gl === g) { put(p); this.at[z] = Math.max(this.at[z], this.on[z] === i ? performance.now() : -9e9) } }).catch(() => { this.loading.delete(k) }) } return []
   }
   /** Prepara las prendas de a poco para que el primer toque no frene el video. */
-  warm() { if (!this.gl && !this.tried) this.init(); if (!this.gl) return; ZONES.flatMap(z => WEAR[z].map((_, i) => [z, i] as const)).filter(x => x[1]).forEach(([z, i], n) => setTimeout(() => this.gl && this.item(z, i), 40 * n)) }
+  warm() { if (!this.gl && !this.tried) this.init(); if (this.dressing || this.touchOn) this.cloth.warm(); if (!this.gl) return; SOLID.flatMap(z => WEAR[z].map((_, i) => [z, i] as const)).filter(x => x[1]).forEach(([z, i], n) => setTimeout(() => this.gl && this.item(z, i), 40 * n)) }
   draw(c: Ctx, t: number, l: Hand | null, r: Hand | null) {
     if (!this.wearing) return; const P = this.pose(t); if (!P || P.a <= 0) return; if (!this.gl && !this.tried) this.init(); const g = this.gl; if (!g) return
     const src = c.canvas, w = src.width, h = src.height, now = performance.now(), { h: q, a } = P; if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h }
@@ -182,6 +190,9 @@ export class Wardrobe {
       // La piel sirve de referencia: cuánta luz llega, de qué color y desde qué lado.
       const skin = [.42, .27, .2], raw = m.map((v, j) => v / skin[j]), y = raw[0] * .3 + raw[1] * .59 + raw[2] * .11, e = clamp(y, .1, 1.5), k = this.litT ? .3 : 1; this.light = this.light.map((v, j) => lerp(v, e * lerp(1, clamp(raw[j] / Math.max(.02, y), .75, 1.3), .5), k)) as V3
       const tilt = (a: number, b: number) => clamp((b - a) / Math.max(.05, a + b) * 3, -.9, .9); this.key = this.key.map((v, j) => lerp(v, [tilt(side[0], side[1]) || -.2, .55 + .3 * tilt(side[3], side[2]), .7][j], k)) as V3; this.litT = now }
+    // Primero la ropa: los accesorios van encima.
+    this.cloth.on.torso = this.on.torso; this.cloth.on.pantalon = this.on.pantalon; const suit = this.cloth.paint(c, t, q, this.light, x => this.pose(x)?.h ?? null); if (suit) { c.save(); c.globalAlpha = a; c.drawImage(this.carve(suit, q, l, r), 0, 0, W, H); c.restore() }
+    if (!this.solid) return
     const u = this.u; g.viewport(0, 0, w, h); g.clearColor(0, 0, 0, 0); g.depthMask(true); g.colorMask(true, true, true, true); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); g.enable(g.DEPTH_TEST); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.uniform2f(u.S, W, H); g.uniform1f(u.T, t % 600); g.uniform3f(u.L, ...this.light); g.uniform3f(u.D, ...this.key)
     g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, this.envTex); if (now - this.envT > 180) { const e = ctx(this.room); e.drawImage(src, 0, 0, w, h, 0, 0, 128, 128); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, this.room as HTMLCanvasElement); g.generateMipmap(g.TEXTURE_2D); this.envT = now }
     // El cuello acompaña a la cabeza solo en parte.
@@ -189,16 +200,20 @@ export class Wardrobe {
     const HR = [...q.r, ...q.u, ...q.f], NR = [sg * cr * cy, -sg * sr * cy, -sg * sy, sr, cr, 0, cr * sy, -sr * sy, cy], pose = (neck: boolean) => { g.uniformMatrix3fv(u.R, false, neck ? NR : HR); if (neck) g.uniform3f(u.O, n0.x, n0.y, q.s); else g.uniform3f(u.O, q.x, q.y, q.s) }
     const solid = (b: Buf) => { g.bindVertexArray(b.vao); g.drawElements(g.TRIANGLES, b.n, g.UNSIGNED_INT, 0) }
     g.disable(g.BLEND); g.colorMask(false, false, false, false); g.uniform1i(u.M, 3); g.uniform1f(u.K, 9); g.uniform2f(u.Y, -30, 20); pose(false); solid(this.occ[0]); if (this.on.collar) { pose(true); solid(this.occ[1]) } g.colorMask(true, true, true, true)
-    const parts = ZONES.filter(z => this.on[z]).flatMap(z => this.item(z, this.on[z]).map(x => ({ ...x, z }))), hex = (s: string): V3 => { const n = parseInt(s.slice(1), 16); return [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] }
+    const parts = SOLID.filter(z => this.on[z]).flatMap(z => this.item(z, this.on[z]).map(x => ({ ...x, z }))), hex = (s: string): V3 => { const n = parseInt(s.slice(1), 16); return [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] }
     for (const alpha of [false, true]) { if (alpha) { g.enable(g.BLEND); g.depthMask(false) } for (const x of parts) if (!!x.p.alpha === alpha) { if (x.p.m === SCAN) g.enable(g.CULL_FACE); else g.disable(g.CULL_FACE); if (x.p.tex) { const m = this.maps(x.p.tex); if (!m) continue; m.forEach((q, n) => { g.activeTexture(g.TEXTURE1 + n); g.bindTexture(g.TEXTURE_2D, q) }) } g.uniform1f(u.Q, x.p.r ?? 0); pose(x.z === 'collar'); g.uniform1i(u.M, x.p.m); g.uniform1i(u.G, x.p.logo ?? 0); g.uniform3f(u.A, ...hex(x.p.a)); g.uniform3f(u.B, ...hex(x.p.b ?? x.p.a)); g.uniform1f(u.K, clamp((now - this.at[x.z]) / 420)); g.uniform2f(u.Y, ...x.y); solid(x.b) } }
     // Las manos pasan por delante: se recortan de la prenda.
-    let out: CanvasImageSource = this.cv; const near = [l, r].filter((k): k is Hand => !!k && k.some(p => Math.hypot(p.x - q.x, p.y - q.y) < 30 * q.s))
-    if (near.length) {
-      const m = this.mix && this.mix.width === w && this.mix.height === h ? this.mix : this.mix = make(w, h), x = ctx(m); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'copy'; x.drawImage(this.cv, 0, 0); x.setTransform(w / W, 0, 0, h / H, 0, 0); x.globalCompositeOperation = 'destination-out'; x.lineCap = x.lineJoin = 'round'
-      for (const k of near) { const b = palm(k); for (const [e, o] of [[1.12, .35], [1, 1]]) { x.strokeStyle = x.fillStyle = `rgba(0,0,0,${o})`; for (const f of [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]]) { x.lineWidth = b * .3 * e; x.beginPath(); f.forEach((j, n) => n ? x.lineTo(k[j].x, k[j].y) : x.moveTo(k[j].x, k[j].y)); x.stroke() } x.lineWidth = b * .34 * e; x.beginPath(); [0, 1, 5, 9, 13, 17].forEach((j, n) => n ? x.lineTo(k[j].x, k[j].y) : x.moveTo(k[j].x, k[j].y)); x.closePath(); x.fill(); x.stroke() } }
-      out = m
-    }
+    const out = this.carve(this.cv, q, l, r)
     c.save(); c.globalAlpha = a; c.shadowColor = 'rgba(0,0,0,.42)'; c.shadowBlur = q.s * .9 * w / W; c.shadowOffsetY = q.s * .7 * h / H; c.drawImage(out, 0, 0, W, H); c.restore()
+  }
+  private carve(src: HTMLCanvasElement, q: Head, l: Hand | null, r: Hand | null): CanvasImageSource {
+    const w = src.width, h = src.height, near = [l, r].filter((k): k is Hand => !!k && k.some(p => Math.hypot(p.x - q.x, p.y - q.y) < (src === this.cv ? 30 : 90) * q.s))
+    if (near.length) {
+      const m = this.mix && this.mix.width === w && this.mix.height === h ? this.mix : this.mix = make(w, h), x = ctx(m); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'copy'; x.drawImage(src, 0, 0); x.setTransform(w / W, 0, 0, h / H, 0, 0); x.globalCompositeOperation = 'destination-out'; x.lineCap = x.lineJoin = 'round'
+      for (const k of near) { const b = palm(k); for (const [e, o] of [[1.12, .35], [1, 1]]) { x.strokeStyle = x.fillStyle = `rgba(0,0,0,${o})`; for (const f of [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]]) { x.lineWidth = b * .3 * e; x.beginPath(); f.forEach((j, n) => n ? x.lineTo(k[j].x, k[j].y) : x.moveTo(k[j].x, k[j].y)); x.stroke() } x.lineWidth = b * .34 * e; x.beginPath(); [0, 1, 5, 9, 13, 17].forEach((j, n) => n ? x.lineTo(k[j].x, k[j].y) : x.moveTo(k[j].x, k[j].y)); x.closePath(); x.fill(); x.stroke() } }
+      return m
+    }
+    return src
   }
   /** Anillo que se llena en cada yema mientras dura el toque. No entra en la grabación. */
   ring(c: Ctx, l: Hand | null, r: Hand | null) {

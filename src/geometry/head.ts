@@ -31,12 +31,12 @@ export class HeadFilter {
     return this.p = { t: h.t, x: p.x + (h.x - p.x) * k, y: p.y + (h.y - p.y) * k, s: p.s + (h.s - p.s) * ks, r, u: [u0[0] * sg, u0[1] * sg, u0[2] * sg], f }
   }
 }
-export type Zone = 'gafas' | 'jockey' | 'collar'
+export type Zone = 'gafas' | 'jockey' | 'collar' | 'torso' | 'pantalon'
 /** Punto de pantalla en centímetros de la cabeza, sin su inclinación. */
 export function local(h: Head, p: Pt): Pt { const a = Math.atan2(h.u[0], h.u[1]), x = (p.x - h.x) / h.s, y = -(p.y - h.y) / h.s, c = Math.cos(a), s = Math.sin(a); return { x: x * c - y * s, y: x * s + y * c } }
 /** Zona que tocan las dos yemas. Las alturas se miden con la cabeza derecha: el cuello no sube al mirar arriba. */
 export function zoneOf(h: Head, a: Pt, b: Pt): Zone | null {
-  const o = local(h, place(h, [0, 2.66, 4])), z = [a, b].map(p => { const q = local(h, p), x = q.x - o.x, y = q.y - o.y; return Math.abs(x) < 10 && Math.abs(y) < 3 ? 'gafas' : Math.abs(x) < 11.5 && y >= 3 && y < 15 ? 'jockey' : Math.abs(x) < 13 && y < -11 && y > -27 ? 'collar' : null })
+  const o = local(h, place(h, [0, 2.66, 4])), z = [a, b].map(p => { const q = local(h, p), x = q.x - o.x, y = q.y - o.y; return Math.abs(x) < 10 && Math.abs(y) < 3 ? 'gafas' : Math.abs(x) < 11.5 && y >= 3 && y < 15 ? 'jockey' : Math.abs(x) < 13 && y < -11 && y > -27 ? 'collar' : Math.abs(x) < 24 && y <= -27 && y > -56 ? 'torso' : Math.abs(x) < 26 && y <= -62 && y > -108 ? 'pantalon' : null })
   return z[0] === z[1] ? z[0] : null
 }
 /** Las dos manos en «L», con los pulgares al mismo lado: es un cuadro y no un toque. */

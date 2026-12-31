@@ -1,4 +1,4 @@
-import type { Face, Hand, Observation } from '../types.ts'
+import type { Face, Hand, Observation, Pt } from '../types.ts'
 import { project, orientedSize, visible, type View } from '../geometry/project.ts'
 import { HandFilter, HandIdentity } from '../geometry/filter.ts'
 import type { Stroke2 } from './worker.ts'
@@ -7,7 +7,7 @@ export type { Stroke2 }
 export class Task {
   private w: Worker | null = null; private n = 0; private wait = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>()
   private booting: Promise<string> | null = null; delegate = ''; error = ''
-  constructor(readonly kind: 'hand' | 'face' | 'segment', private prefer: 'GPU' | 'CPU' = 'GPU') {}
+  constructor(readonly kind: 'hand' | 'face' | 'segment' | 'cloth', private prefer: 'GPU' | 'CPU' = 'GPU') {}
   get ready() { return !!this.delegate }
   boot(): Promise<string> {
     return this.booting ??= (async () => {
@@ -32,6 +32,8 @@ export class Normalizer {
   /** `crop`: la imagen analizada es solo la parte visible (cámara en vivo). */
   constructor(public view: View, private crop = false) {}
   private area() { return this.crop ? visible(this.view) : [0, 0, ...orientedSize(this.view)] }
+  /** Esquinas de la imagen analizada en la composición. */
+  corners(): [Pt, Pt, Pt] { const [x, y, w, h] = this.area(), p = (u: number, v: number) => project(this.view, { x: x + u * w, y: y + v * h }); return [p(0, 0), p(1, 0), p(0, 1)] }
   reset() { this.id.reset(); this.fl.reset(); this.fr.reset() }
   hands(raw: Hand[], t: number) {
     const [x, y, w, h] = this.area(), m = raw.map(k => k.map(p => project(this.view, { x: x + p.x * w, y: y + p.y * h }))), a = this.id.assign(m, t)
@@ -78,5 +80,11 @@ export class Pump {
       grab(FACE).then(b => this.face.call('detect', { bitmap: b, ms: t * 1000 }, [b])).then(r => { if (gen !== this.gen) return; this.stats.face = this.stats.face * .9 + r.ms * .1; this.lastFace = this.norm.face(r.face); this.lastFaceT = t; this.onFace?.(t, this.lastFace) }).catch(e => this.fail(e.message)).finally(() => { this.fb = false })
     }
   }
-  close() { this.gen++; this.hand.close(); this.face.close() }
+  /** La ropa se mira solo si hace falta: su modelo se carga la primera vez que se usa. */
+  readonly cloth = new Task('cloth', q.get('ropa') === 'gpu' ? 'GPU' : 'CPU'); onCloth: ((t: number, r: any, map: [Pt, Pt, Pt]) => void) | null = null; clothRange: () => [number, number] = () => [0, 0]; clothMs = 0; clothEvery = .1; private cb = false; private clothT = -9; private clothBad = false
+  dress(t: number, grab: (long: number) => Promise<ImageBitmap>) {
+    if (this.clothBad || this.cb || t >= this.clothT && t - this.clothT < this.clothEvery) return; this.cb = true; this.clothT = t; const gen = this.gen, map = this.norm.corners()
+    this.cloth.boot().then(() => grab(256)).then(b => this.cloth.call('cloth', { bitmap: b, ms: t * 1000, range: this.clothRange() }, [b])).then(r => { if (gen !== this.gen) return; this.clothMs = this.clothMs * .9 + r.ms * .1; this.onCloth?.(t, r, map) }).catch(e => { if (gen === this.gen && !this.cloth.ready) { this.clothBad = true; this.fail('ropa: ' + e.message) } }).finally(() => { this.cb = false })
+  }
+  close() { this.gen++; this.hand.close(); this.face.close(); this.cloth.close() }
 }

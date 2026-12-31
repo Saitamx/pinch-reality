@@ -15,6 +15,7 @@ import { LiveSource } from '../source/live.ts'
 import { matchLight, plateFrom } from '../source/plate.ts'
 import { FX, Portal, type FxId } from '../render/portal.ts'
 import { WEAR, Wardrobe, ZONES } from '../render/wardrobe.ts'
+import { waistRange } from '../render/garment.ts'
 import type { Zone } from '../geometry/head.ts'
 import { AMB, Ambient, type AmbId } from '../render/ambient.ts'
 import { Pump, Task } from '../vision/vision.ts'
@@ -229,10 +230,11 @@ export class App {
   private async startVision() {
     this.closeVision(); this.head.reset(); this.wear.reset(); if (this.wear.active) this.wear.warm(); this.visionState = 'cargando'; this.visionError = ''; this.onChange()
     const p = this.pump = new Pump(this.live.view, o => {
-      const before = this.director.cues.length; this.head.seen(o.t, this.live.now()); const vid = this.handFx === 'video', V = this.windows, was = V.over?.held, dz = this.wear.touchOn && ['Buscar', 'Armado'].includes(this.director.state) && !was ? this.wear.hands(o.t, o.left, o.right) : null, own = this.wear.touchOn && this.wear.touch.busy; if (dz) { this.toast = { text: WEAR[dz][this.wear.on[dz]], at: performance.now() }; this.director.confirm.hold(o.t); this.keepWear() } this.director.gate.confirm = !vid; V.observe(o.t, own ? null : o.left, own ? null : o.right, vid && ['Buscar', 'Armado'].includes(this.director.state)); this.director.observe(V.over?.held || was || own ? { ...o, left: null, right: null } : o); if (this.director.state === 'Movimiento') V.sel = null; if (V.over?.held || was || own) this.director.take.track.obs[this.director.take.track.obs.length - 1] = o; this.prepare(o.t); p.faceEvery = this.wear.active ? .05 : this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
+      const before = this.director.cues.length; this.head.seen(o.t, this.live.now()); const vid = this.handFx === 'video', V = this.windows, was = V.over?.held, dz = this.wear.touchOn && ['Buscar', 'Armado'].includes(this.director.state) && !was ? this.wear.hands(o.t, o.left, o.right) : null, own = this.wear.touchOn && this.wear.touch.busy; if (dz) { this.toast = { text: WEAR[dz][this.wear.on[dz]], at: performance.now() }; this.director.confirm.hold(o.t); this.keepWear() } this.director.gate.confirm = !vid; V.observe(o.t, own ? null : o.left, own ? null : o.right, vid && ['Buscar', 'Armado'].includes(this.director.state)); this.director.observe(V.over?.held || was || own ? { ...o, left: null, right: null } : o); if (this.director.state === 'Movimiento') V.sel = null; if (V.over?.held || was || own) this.director.take.track.obs[this.director.take.track.obs.length - 1] = o; this.prepare(o.t); p.clothEvery = this.wear.solid ? .55 : .1; p.faceEvery = this.wear.active ? this.wear.dressing && this.wear.solid ? .09 : .05 : this.calibrating || ['Buscar', 'Armado'].includes(this.director.state) ? .05 : .5 // sin confirmación pendiente, el rostro cede procesador al recorte
       if (this.director.cues.length > before) this.mark(o.t)
     }, e => { this.visionError = e })
     p.onFace = (t, f) => { if (this.calibrating && f) this.calibrating.faces.push(f); const d = this.director, n = d.cues.length; d.faceFeed = d.handy = true; if (this.wear.active) this.wear.see(t, f?.rot, f?.pts, this.live.view.mirror); d.see(t, f); const tl = this.tiltOn && !['Recorte', 'Movimiento'].includes(d.state) ? this.tilt.update(t, f) : 0; if (tl) { d.confirm.hold(t); this.windows.still.hold(t); this.stepFx(tl) } if (d.cues.length > n) this.mark(t) }
+    p.clothRange = () => this.wear.head ? waistRange(this.wear.head, p.norm.corners()) : [0, 0]; p.onCloth = (t, r, map) => this.wear.cloth.see({ t, w: r.w, h: r.h, a: r.alpha, ref: r.ref, waist: r.waist, map }, this.wear.head)
     this.seg = new Task('segment')
     const r = await Promise.allSettled([p.hand.boot(), p.face.boot(), this.seg.boot()]); if (this.pump !== p) return
     const bad = r.map((x, i) => x.status === 'rejected' ? ['manos', 'rostro', 'recorte'][i] + ': ' + x.reason.message : '').filter(Boolean)
@@ -243,7 +245,7 @@ export class App {
   stopLive() { this.closeVision(); this.live.stop(); this.calibrating = null }
   private slowT = 0
   /** Mientras se separa el objeto, las manos se miran menos: ese procesador acorta la espera. */
-  private frame(t: number) { if (this.director.state === 'Recorte') { if (t - this.slowT < .35 && t >= this.slowT) return; this.slowT = t } this.pump?.offer(t, long => this.live.reduced(t, long)) }
+  private frame(t: number) { if (this.wear.dressing && this.wear.head && ['Buscar', 'Armado', 'Movimiento'].includes(this.director.state)) this.pump?.dress(t, long => this.live.reduced(t, long)); if (this.director.state === 'Recorte') { if (t - this.slowT < .35 && t >= this.slowT) return; this.slowT = t } this.pump?.offer(t, long => this.live.reduced(t, long)) }
   /** Cambiar encuadre invalida historial, detecciones pendientes y selección. */
   setView(v: Partial<Pick<View, 'mirror' | 'fx' | 'fy'>> & { rot?: Rot }) {
     Object.assign(this.live.view, v); Object.assign(this.scene.view, { rot: this.live.view.rot, mirror: this.live.view.mirror, fx: this.live.view.fx, fy: this.live.view.fy })
