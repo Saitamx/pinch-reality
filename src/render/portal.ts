@@ -4,8 +4,8 @@ import { glow, make, path, rgba, type Ctx } from './canvas.ts'
 import type { Bmp } from '../scene/take.ts'
 /** Efectos en vivo dentro del marco de los dedos. La idea viene de Finger Quad y Noise Portal; el código es propio. */
 export type FxId = 'cyber' | 'negativo' | 'tono' | 'aceite' | 'termico' | 'comic' | 'glitch' | 'pixel' | 'vapor' | 'rayosx' | 'noir' | 'matrix' | 'solar' | 'caricatura' | 'vangogh' | 'lapiz' | 'caleido' | 'borroso' | 'invisible'
-export const FX: { id: FxId; name: string }[] = [{ id: 'cyber', name: 'Cyberpunk' }, { id: 'negativo', name: 'Negativo' }, { id: 'tono', name: 'Otro tono' }, { id: 'aceite', name: 'Aceite' }, { id: 'termico', name: 'Térmico' }, { id: 'comic', name: 'Cómic' }, { id: 'glitch', name: 'Glitch' }, { id: 'pixel', name: 'Píxel' },
-  { id: 'vapor', name: 'Vaporwave' }, { id: 'rayosx', name: 'Rayos X' }, { id: 'noir', name: 'Cine negro' }, { id: 'matrix', name: 'Matrix' }, { id: 'solar', name: 'Solarizado' }, { id: 'caricatura', name: 'Caricatura' }, { id: 'vangogh', name: 'Van Gogh' }, { id: 'lapiz', name: 'Lápiz' }, { id: 'caleido', name: 'Caleidoscopio' }, { id: 'borroso', name: 'Desenfoque' }, { id: 'invisible', name: 'Invisible' }]
+export const FX: { id: FxId; name: string }[] = [{ id: 'cyber', name: 'Cyberpunk' }, { id: 'invisible', name: 'Invisible' }, { id: 'negativo', name: 'Negativo' }, { id: 'tono', name: 'Otro tono' }, { id: 'aceite', name: 'Aceite' }, { id: 'termico', name: 'Térmico' }, { id: 'comic', name: 'Cómic' }, { id: 'glitch', name: 'Glitch' }, { id: 'pixel', name: 'Píxel' },
+  { id: 'vapor', name: 'Vaporwave' }, { id: 'rayosx', name: 'Rayos X' }, { id: 'noir', name: 'Cine negro' }, { id: 'matrix', name: 'Matrix' }, { id: 'solar', name: 'Solarizado' }, { id: 'caricatura', name: 'Caricatura' }, { id: 'vangogh', name: 'Van Gogh' }, { id: 'lapiz', name: 'Lápiz' }, { id: 'caleido', name: 'Caleidoscopio' }, { id: 'borroso', name: 'Desenfoque' }]
 
 const LEVELS = [[4, 3], [8, 6], [12, 10], [16, 14], [20, 18]] as const
 /** Dedo estirado, con histéresis para que la banda no parpadee en el límite. */
