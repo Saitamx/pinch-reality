@@ -190,7 +190,7 @@ export class Wardrobe {
       if (!this.head || t - this.head.t > 1.5 || Math.hypot(g.x - this.head.x, g.y - this.head.y) < 40 * this.head.s) { this.head = this.filter.next(g); this.hist.push(this.head); if (this.hist.length > 40) this.hist.shift() } }
     const h = this.pose(t)?.h ?? this.head
     if (r.neck && h) { const n = place(h, [0, -5.5, -4.5]), c = p((r.neck.x0 + r.neck.x1) / 2, r.neck.y), wide = (r.neck.x1 - r.neck.x0) * W1 / h.s, j = this.fit.a ? .25 : 1; if (wide > 7 && wide < 20) { this.fit = { a: 1, k: lerp(this.fit.k, clamp(wide / 12.6, .8, 1.3), j), x: lerp(this.fit.x, clamp((c.x - n.x) / h.s, -3, 3), j), y: lerp(this.fit.y, clamp((c.y - n.y) / h.s - 8.4, -4.5, 5), j) } } }
-    this.cloth.see({ t, w: r.w, h: r.h, a: r.alpha, ref: r.ref, waist: r.waist, map, lut: r.lut }, h)
+    this.cloth.see({ t, w: r.w, h: r.h, a: r.alpha, ref: r.ref, tone: r.tone, waist: r.waist, map, lut: r.lut }, h)
   }
   reset() { this.skull.reset(); this.faceT = this.backT = this.need = -9; this.fit = { k: 1, x: 0, y: 0, a: 0 }; this.turn = 0; this.drift.reset(); this.lag = NOLAG; this.faceBox = null; this.head = null; this.hist = []; this.filter.reset(); this.touch.reset(); this.cloth.reset() }
   /** Pose nueva del rostro. */

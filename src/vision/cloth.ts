@@ -1,6 +1,7 @@
 const LIN = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2)
+type V = [number, number, number]
 /** `a`: silueta de la ropa (0 a 255). `d`: imagen RGBA del mismo tamaño. `range`: filas, de 0 a 1, donde puede estar la cintura. La cintura es la fila con el cambio de color más claro entre lo de arriba y lo de abajo. */
-export function split(a: Uint8Array, d: Uint8ClampedArray | Uint8Array, w: number, h: number, range: [number, number]): { waist: number | null; ref: [number, number] } {
+export function split(a: Uint8Array, d: Uint8ClampedArray | Uint8Array, w: number, h: number, range: [number, number]): { waist: number | null; ref: [number, number]; tone: [V, V] } {
   const row = new Float32Array(h * 4)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (a[i] < 150) continue; row[y * 4] += d[i * 4]; row[y * 4 + 1] += d[i * 4 + 1]; row[y * 4 + 2] += d[i * 4 + 2]; row[y * 4 + 3]++ }
   const B = Math.max(3, Math.round(h * .03)), y0 = Math.max(B, Math.round(range[0] * h)), y1 = Math.min(h - B - 1, Math.round(range[1] * h)), need = w * .06 * B; let best = 0, at = -1
@@ -9,12 +10,16 @@ export function split(a: Uint8Array, d: Uint8ClampedArray | Uint8Array, w: numbe
   const waist = best > 26 ? (at + .5) / h : null, cut = waist === null ? h : at, bins = [new Uint32Array(64), new Uint32Array(64)], n = [0, 0]
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (a[i] < 200) continue; const k = y < cut ? 0 : 1, l = LIN[d[i * 4]] * .2126 + LIN[d[i * 4 + 1]] * .7152 + LIN[d[i * 4 + 2]] * .0722; bins[k][Math.min(63, Math.sqrt(l) * 64 | 0)]++; n[k]++ }
   const med = (k: number) => { let s = 0; for (let i = 0; i < 64; i++) { s += bins[k][i]; if (s >= n[k] * .55) return ((i + .5) / 64) ** 2 } return .2 }, r0 = n[0] ? med(0) : .2
-  return { waist, ref: [r0, n[1] > 40 ? med(1) : r0] }
+  const ref: [number, number] = [r0, n[1] > 40 ? med(1) : r0], sum = [[0, 0, 0, 0], [0, 0, 0, 0]]
+  // Color base de la tela: el promedio de lo que tiene su luz típica. Los estampados quedan fuera.
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (a[i] < 200) continue; const k = y < cut ? 0 : 1, l = LIN[d[i * 4]] * .2126 + LIN[d[i * 4 + 1]] * .7152 + LIN[d[i * 4 + 2]] * .0722, r = (l + .004) / (ref[k] + .004); if (r > .6 && r < 1.7) { const s = sum[k]; s[0] += d[i * 4]; s[1] += d[i * 4 + 1]; s[2] += d[i * 4 + 2]; s[3]++ } }
+  const tone = (k: number): V => { const s = sum[k][3] > 20 ? sum[k] : sum[0]; return s[3] ? [s[0] / s[3] / 255, s[1] / s[3] / 255, s[2] / s[3] / 255] : [.5, .5, .5] }
+  return { waist, ref, tone: [tone(0), tone(1)] }
 }
 /** Lo que se pide mirar, en fracciones de la imagen: `roi` es la persona, y lo demás va dentro de ese recorte. */
 export type Look = { roi: [number, number, number, number]; range: [number, number]; anchor: [number, number]; neck: [number, number, number] }
 /** `behind`: ropa, también donde una mano la tapa. `lut`: para cada color, cuánto se parece a la ropa, a la piel y al fondo. */
-export type Seen = { behind: Uint8Array; lut: Uint8Array; waist: number | null; ref: [number, number]; neck: { x0: number; x1: number; y: number } | null; head: { x: number; y: number; h: number; face: number; off: number } | null }
+export type Seen = { behind: Uint8Array; lut: Uint8Array; waist: number | null; ref: [number, number]; tone: [V, V]; neck: { x0: number; x1: number; y: number } | null; head: { x: number; y: number; h: number; face: number; off: number } | null }
 const B = 16, B3 = B * B * B, bin = (d: ArrayLike<number>, i: number) => ((d[i * 4] >> 4) + (d[i * 4 + 1] >> 4) * B + (d[i * 4 + 2] >> 4) * B * B) * 4
 /** Recuerda la ropa entre una mirada y otra. Donde hay piel no hay información nueva, así que se conserva lo que se vio antes ahí. */
 export class Dresser {
