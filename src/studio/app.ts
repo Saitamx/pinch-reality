@@ -101,8 +101,8 @@ export class App {
   readonly ambient = (() => { const a = new Ambient(); try { const s = localStorage.getItem('re.ambiente'); if (AMB.some(x => x.id === s)) a.id = s as AmbId } catch { /* sin almacenamiento */ } return a })()
   setAmbient(id: AmbId) { this.ambient.id = id; try { localStorage.setItem('re.ambiente', id) } catch { /* sin almacenamiento */ } this.onChange() }
   // ── Vestuario ─────────────────────────────────────────────
-  readonly wear = (() => { const w = new Wardrobe(); try { const s = JSON.parse(localStorage.getItem('re.vestuario') ?? '{}'); w.touchOn = s.touch === true; for (const z of ZONES) if (Number.isInteger(s[z]) && s[z] > 0 && s[z] < WEAR[z].length) w.on[z] = s[z] } catch { /* sin almacenamiento */ } return w })()
-  private keepWear() { try { localStorage.setItem('re.vestuario', JSON.stringify({ touch: this.wear.touchOn, ...this.wear.on })) } catch { /* sin almacenamiento */ } if (this.wear.active) this.wear.warm(); this.onChange() }
+  readonly wear = (() => { const w = new Wardrobe(); try { const s = JSON.parse(localStorage.getItem('re.vestuario2') ?? '{}'); w.touchOn = s.touch === true; for (const z of ZONES) if (Number.isInteger(s[z]) && s[z] > 0 && s[z] < WEAR[z].length) w.on[z] = s[z] } catch { /* sin almacenamiento */ } return w })()
+  private keepWear() { try { localStorage.setItem('re.vestuario2', JSON.stringify({ touch: this.wear.touchOn, ...this.wear.on })) } catch { /* sin almacenamiento */ } if (this.wear.active) this.wear.warm(); this.onChange() }
   setWear(z: Zone | null, i = 0) { if (z) this.wear.set(z, i); else this.wear.clear(); this.keepWear() }
   setWearTouch(on: boolean) { this.wear.touchOn = on; this.wear.touch.reset(); this.keepWear() }
   private drawWear(c: Ctx, d: Director, t: number) { const l = d.take.track.hand('left', t)?.h ?? null, r = d.take.track.hand('right', t)?.h ?? null; this.wear.draw(c, t, l, r); if (!this.rec.active) this.wear.ring(c, l, r) }
