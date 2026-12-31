@@ -53,7 +53,7 @@ function demoFace(t: number, flip: boolean): Face {
 }
 const talk = (t: number) => t > 2.35 && t < 3.05 ? Math.abs(Math.sin((t - 2.35) * 13)) : 0
 const SKIN = ['#e6ac86', '#c98663', '#9a5b43', '#6b3a2e']
-function person(c: Ctx, t: number) {
+export function person(c: Ctx, t: number) {
   const b = Math.sin(t * 1.6) * 2.5, look = seg(t, 2.4, 2.9) * (1 - seg(t, 4.4, 4.9)), { wink, blink: bl } = blink(t), { x, y } = { x: HEAD.x + Math.sin(t * .7) * 3, y: HEAD.y + b * .6 + look * 7 }
   const lg = (x0: number, y0: number, x1: number, y1: number, s: string[]) => { const g = c.createLinearGradient(x0, y0, x1, y1); s.forEach((k, i) => g.addColorStop(i / (s.length - 1), k)); return g }
   // Torso con luz cálida desde la izquierda.
@@ -90,7 +90,7 @@ function person(c: Ctx, t: number) {
   c.strokeStyle = 'rgba(255,190,140,.18)'; c.lineWidth = 3; for (let i = 0; i < 7; i++) { c.beginPath(); c.moveTo(-98 + i * 20, -92); c.quadraticCurveTo(-92 + i * 24, -160, -20 + i * 22, -180); c.stroke() }
   c.restore()
 }
-function hand(c: Ctx, h: Hand, s: 1 | -1) {
+export function hand(c: Ctx, h: Hand, s: 1 | -1) {
   c.save(); c.lineCap = c.lineJoin = 'round'
   const lx = s < 0 ? -1 : 1, W0 = h[0], elbow = { x: W0.x + lx * 300, y: W0.y + 1100 }
   const cap = (a: Pt, b: Pt, w0: number, w1: number, col: string | CanvasGradient) => {
